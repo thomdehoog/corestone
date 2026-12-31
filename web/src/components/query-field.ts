@@ -28,7 +28,7 @@ export function queryFields(schemas: Schema[], folder: string, type: string, sou
   const kinds: Kind[] = kind === "link" || kind === "comment" ? [kind] : ["entry", "document"];
   const own = schemas.filter((s) => kinds.includes(s.kind));
   const typeField = (name: string) => type ? [] : [general("type", name, "enum", { options: own.map((s) => ({ value: s.type, label: s.displayName ?? s.type })) })];
-  const dates = [general("created", "Created", "date"), general("modified", "Modified", "date"), general("author", "Author", "text")];
+  const dates = [general("created", "Created", "date"), general("modified", "Modified", "date"), general("author", "Author", "text"), general("modifiedBy", "Updated by", "text")];
   // the artifact at an end: of any kind (a comment may be on a link, a reply on a comment), asked
   // for with the fields of entries and documents, without a picker
   // fields follow the kind asked for there; an end of a link there opens one level deeper

@@ -184,6 +184,7 @@ export class Overview extends LightElement {
     const comments = this.s.route.kind === "comment";
     const created: Column = { id: "$created", name: "Created", cls: "muted", title: (row) => fmtTime(row.createdAt), render: (row) => relTime(row.createdAt) };
     const author: Column = { id: "$author", name: "Author", render: (row) => row.author || "\u2014" };
+    const modifiedBy: Column = { id: "$modifiedBy", name: "Updated by", render: (row) => row.modifiedBy || "\u2014" };
     return [
       ...(links ? [
         { id: "$source", name: "From", render: (row, ctx) => this.endpoint(row.source, ctx) },
@@ -216,6 +217,7 @@ export class Overview extends LightElement {
         author,
         created,
         { id: "$modified", name: "Updated", cls: "muted", title: (row) => fmtTime(row.modifiedAt), render: (row) => relTime(row.modifiedAt) },
+        { ...modifiedBy, hidden: true },
       ] satisfies Column[] : comments ? [
         created,
         { id: "$details", name: "", sortable: false, render: (row) => html`<button class="btn sm" data-test="comment-details"
@@ -223,7 +225,10 @@ export class Overview extends LightElement {
       ] satisfies Column[] : [
         folderColumn(),
         { id: "$social", name: "Social", cls: "social", title: () => "links · comments", render: (row) => `⇄ ${row.links} · ✎ ${row.comments}` },
-        { id: "$modified", name: "Modified", cls: "muted", render: (row) => relTime(row.modifiedAt) },
+        { id: "$modified", name: "Modified", cls: "muted", title: (row) => fmtTime(row.modifiedAt), render: (row) => relTime(row.modifiedAt) },
+        { ...author, hidden: true },
+        { ...created, hidden: true },
+        { ...modifiedBy, hidden: true },
       ] satisfies Column[]),
     ];
   }

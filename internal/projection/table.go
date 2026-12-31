@@ -21,7 +21,7 @@ import (
 // ("title" is "$title"); any other name is a field id.
 
 // builtinSort are the built-in fields that are sorted by their column.
-var builtinSort = map[string]bool{"title": true, "hid": true, "type": true, "folder": true, "author": true, "created": true, "modified": true}
+var builtinSort = map[string]bool{"title": true, "hid": true, "type": true, "folder": true, "author": true, "modifiedBy": true, "created": true, "modified": true}
 
 // sortLevel resolves a written sort level to its column and direction.
 func sortLevel(level string) (col string, descending bool) {
@@ -141,7 +141,9 @@ func sortColumn(col string, arg func(any) string) ([]sortKey, []string, error) {
 	case "$created":
 		return valueKeys("a.created_at"), nil, nil
 	case "$author":
-		return textKeys("CASE WHEN a.kind = 'link' THEN a.created_author ELSE a.author END"), nil, nil
+		return textKeys("COALESCE(NULLIF(a.author, ''), a.created_author)"), nil, nil
+	case "$modifiedBy":
+		return textKeys("a.modified_author"), nil, nil
 	case "$excerpt":
 		return textKeys("a.excerpt"), nil, nil
 	case "$source":

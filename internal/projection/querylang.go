@@ -376,7 +376,9 @@ func (c *compiler) term(n *query.Node, a string) []any {
 	case "guid":
 		return text(a + ".guid")
 	case "author":
-		return text("CASE WHEN " + a + ".kind = 'link' THEN " + a + ".created_author ELSE " + a + ".author END")
+		return text("COALESCE(NULLIF(" + a + ".author, ''), " + a + ".created_author)")
+	case "modifiedBy":
+		return text(a + ".modified_author")
 	case "title":
 		if n.Null || cmp != "" {
 			return text(a + ".title")

@@ -288,9 +288,12 @@ var ddl = []string{
 		error text NOT NULL DEFAULT '',
 		created_at timestamptz, modified_at timestamptz,
 		created_commit text, modified_commit text)`,
+	// Creator and last changer: the git authors of created_commit and modified_commit.
 	`ALTER TABLE artifacts ADD COLUMN IF NOT EXISTS created_author text NOT NULL DEFAULT ''`,
-	`CREATE INDEX IF NOT EXISTS artifacts_missing_link_author ON artifacts (created_commit)
-		WHERE kind = 'link' AND created_author = ''`,
+	`ALTER TABLE artifacts ADD COLUMN IF NOT EXISTS modified_author text NOT NULL DEFAULT ''`,
+	`DROP INDEX IF EXISTS artifacts_missing_link_author`,
+	`CREATE INDEX IF NOT EXISTS artifacts_missing_created_author ON artifacts (created_commit) WHERE created_author = ''`,
+	`CREATE INDEX IF NOT EXISTS artifacts_missing_modified_author ON artifacts (modified_commit) WHERE modified_author = ''`,
 	`ALTER TABLE artifacts ADD COLUMN IF NOT EXISTS excerpt text NOT NULL DEFAULT ''`,
 	// Natural ID order (TSK-2 before TSK-10): PostgreSQL derives prefix and
 	// number on every write, so neither sync nor reindex has to fill them.
@@ -461,7 +464,7 @@ func (p *DB) migrate(ctx context.Context) error {
 		return unavailable(err)
 	}
 	defer tx.Rollback()
-	if err := p.fillLinkAuthors(ctx, tx); err != nil {
+	if err := p.fillAuthors(ctx, tx); err != nil {
 		return err
 	}
 	if err := p.fillCommentExcerpts(ctx, tx); err != nil {

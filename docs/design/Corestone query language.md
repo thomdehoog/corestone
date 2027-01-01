@@ -1,7 +1,8 @@
 # Corestone query language: specification (draft)
 
 Status: draft for TSK-13, revision 4. Input: decisions of 2026-11-17, 2026-11-18, 2026-11-20 and
-2026-11-21. Built: the server side (parser, evaluation, API, `has_link`, query-backed
+2026-11-21; names of built-in fields and table columns aligned on 2027-01-01 (TSK-54, sections 4.2,
+4.5 to 4.7). Built: the server side (parser, evaluation, API, `has_link`, query-backed
 enumerations, `base`), the query field and the query builder in the overview. Where the text says **Proposal**, the point was not decided and is listed again in
 section 12.
 
@@ -88,7 +89,7 @@ primary   = "(" query ")" | link | criterion | value ;
 criterion = field ":" ( compare value | value | "(" values ")" ) | end ;
 end       = ( "source" | "target" | "subject" ) ":" "(" query ")" ;      (* section 4.5 *)
 values    = the same rules as query, with value in place of primary's criterion and link ;
-field     = [ "~" ] id [ "." id ] [ "~" number ] ;   (* "~" in front only for base, section 4.4; ".id" for
+field     = [ "~" ] id [ "." id ] [ "~" number ] ;   (* "~" in front only for base and parent, sections 4.4, 4.5; ".id" for
                                                     workflow fields, section 6; "~n" only for folder, section 4.2 *)
 compare   = "<" | "<=" | ">" | ">=" ;
 link      = "has_link" ":" "(" [ "~" ] id [ "," query ] ")" ;
@@ -116,13 +117,15 @@ values that have ids: enumeration options, workflow states, types, link types.
 | `guid` | the GUID |
 | `folder` | path of the folder the artifact is in |
 | `folder~n` | path of the nth parent of that folder (`folder~1` is the parent) |
-| `author` | account that created the artifact |
+| `author` | account that created the artifact (a comment: the author it names) |
+| `modified_by` | account that made the last change |
 | `created`, `modified` | date and time |
 | `valid` | `true` or `false` |
 | `finished` | `true` or `false`: whether the artifact's workflows have reached a final state (section 6) |
 | `base` | the entry this entry is based on, by HID or GUID; `~base` reads it the other way round (section 4.4) |
 | `source`, `target` | a link's ends, by HID or GUID, or a query in brackets (section 4.5) |
 | `subject` | what a comment is on, the same way (section 4.5) |
+| `parent` | the comment a reply answers, by GUID; `~parent` reads it the other way round (section 4.5) |
 | `has_link` | section 9 |
 
 These names are **reserved**: no configured field may use one as its id. Section 4.6 lists every
@@ -156,8 +159,8 @@ set itself. Two criteria ask for this relation (decided 2026-11-21):
 
 - The value is the other entry's HID or GUID; case is ignored.
 - `~` in front of the field reads it the other way round, the same rule as `~depends_on` in
-  `has_link` and `~title` in a sort. It is allowed for `base` only; in front of another field the
-  criterion matches nothing and gives a warning.
+  `has_link` and `~title` in a sort. It is allowed for `base` and `parent` (section 4.5) only; in
+  front of another field the criterion matches nothing and gives a warning.
 - Only the direct base counts, not the base of the base.
 - `base` cannot be compared (`<`, `>`).
 
@@ -286,6 +289,22 @@ TSK-53):
 - The ends cannot be compared (`<`, `>`), and take no `~`.
 - On an entry or a document the criterion matches nothing: it has no ends.
 
+A reply is a comment with the same `subject` as the comment it answers, and that comment as its
+`parent` (decided 2027-01-01, TSK-54):
+
+| Criterion | Finds |
+|---|---|
+| `parent:NULL` | comments that answer no comment: the top-level comments (and everything that is no comment; add `kind:comment`) |
+| `NOT parent:NULL` | replies |
+| `parent:<guid>` | the replies to that comment |
+| `~parent:<guid>` | the comment that reply answers |
+| `kind:comment AND ~parent:NULL` | comments nobody has answered yet |
+
+- The value is the other comment's GUID. `~` in front reads the field the other way round, as for
+  `base` (section 4.4).
+- Only the direct parent counts, not the parent's parent.
+- `parent` cannot be compared (`<`, `>`).
+
 ### 4.6 Reserved names
 
 The language owns the names below. A configured field (and, where noted, a configured id of
@@ -298,10 +317,11 @@ name can only be added, never given back.
 |---|---|
 | `kind`, `type`, `title`, `hid`, `guid` | 4.2 |
 | `folder` (also as `folder~n`) | 4.2 |
-| `author`, `created`, `modified` | 4.2 |
+| `author`, `created`, `modified`, `modified_by` | 4.2 |
 | `valid`, `finished` | 4.2, 6 |
 | `base` (also as `~base`) | 4.4 |
 | `source`, `target`, `subject` | 4.5 |
+| `parent` (also as `~parent`) | 4.5 |
 | `has_link` | 9 |
 
 **Words of the grammar**, reserved as values too (section 3.3): `AND`, `OR`, `NOT`, `XOR`, `NULL`.
@@ -315,14 +335,43 @@ reserved as sub-names, not as field ids: `status.transition` is the workflow fie
 | Name | For |
 |---|---|
 | `defined` | whether a type has a field (section 7) |
-| `parent` | the comment a reply answers (stored already, beside `subject`) |
-| `links`, `comments` | counting links and comments (section 9, out of this revision) |
+| `link_count`, `comment_count` | the number of links and of comments of an artifact; table columns already (section 4.7), criteria later (section 9) |
+| `base_of` | whether something is based on the artifact; a table column already (section 4.7), in a query it is `~base` |
 | `id` | an alias of `guid` or `hid` that users will try |
 | `text` | the full text, as the field-less search does (section 4.3) |
 
 **Characters and forms** with a meaning of their own, so no id may start or end with them: `~` in
 front (the other way round: `~base`, `~depends_on`, `~title` in a sort), `~n` behind (`folder~1`),
 `.` inside (a part of a workflow field), and `*` at the end of a folder.
+
+Names of several words are written in **snake_case** (`modified_by`, `has_link`, `link_count`).
+
+### 4.7 The same names in tables
+
+A table column that shows a built-in field has the field's name with `$` in front, and the same
+label as in the query builder (decided 2027-01-01, TSK-54). What can be asked for can be shown and
+sorted under the same name; the `$` keeps built-in columns apart from the columns of configured
+fields, which are named by the field id alone. In a sort level the `$` may be left out (`~modified`
+is `~$modified`).
+
+| Name | Label | Query | Column |
+|---|---|---|---|
+| `hid`, `title`, `folder`, `kind` | ID, Title, Folder, Kind | yes | yes |
+| `type` | Type; Role for links | yes | yes |
+| `created`, `author` | Created, Author | yes | yes |
+| `modified`, `modified_by` | Modified, Modified by | yes | yes |
+| `base` | Based on | yes | yes, as "HID - title" |
+| `~base` / `base_of` | Base of | yes, as `~base` | yes, as `$base_of`: yes or no |
+| `source`, `target`, `subject` | From, To, On | yes | yes |
+| `parent` | Reply to | yes | yes |
+| `link_count`, `comment_count` | Links, Comments | later | yes, each sorted by its own number |
+| no field (the full text), `finished`, `valid`, `has_link`, `guid` | | yes | no |
+| `state` (all workflow states of the artifact), `excerpt` (the start of a comment) | State, Comment | no | yes |
+
+- `~` in front of a sort level means descending, so a column cannot be named `~base`; the other
+  direction of `base` is the column `$base_of`.
+- The comment column shows an excerpt, the field-less search reads the full text: two things, not
+  one under two names.
 
 **Not enforced yet.** The configuration check does not reject a field with a reserved id today.
 Such a field cannot be asked for: the built-in meaning wins, without a warning. Until the check
@@ -345,7 +394,7 @@ artifact that matches the inner query.
   `NOT has_link:(~verifies)` finds, for example, requirements nothing verifies.
 
 Not in this revision: conditions on the link itself (its own fields), "any link type", and
-counting links.
+counting links (the names `link_count` and `comment_count` are reserved for it, section 4.6).
 
 ## 10. Query builder
 
@@ -438,7 +487,7 @@ two views, explicit brackets).
 6. **`NULL` without a "defined" counterpart** (section 7).
 7. **Exact match for text.** Needed when a database-style comparison is wanted, e.g.
    `title:="Table view"`.
-8. **`author`.** Decided: the creator only.
+8. **`author`.** Decided: the creator only; the account of the last change is `modified_by`.
 9. **Limits and nesting depth** (sections 9 and 11).
 
 ## 13. Out of scope for this revision

@@ -516,6 +516,28 @@ test("query builder: criteria as buttons, NOT, the operator between them, a rang
   // "+" offers the fields; an enumeration offers its values
   await page.locator("[data-test=query-add]").click();
   await expect(page.locator("[data-test=query-fields] .mi[data-field=finished]")).toBeVisible();
+  // under the groups of the columns dialog: what every artifact has, what only entries have, the fields
+  await expect(page.locator("[data-test=query-group]").first()).toHaveText("General");
+  await expect(page.locator("[data-test=query-group]").nth(1)).toHaveText("Entry");
+  await expect(page.locator("[data-test=query-fields] .mi[data-field=base]")).toHaveAttribute("data-group", "Entry");
+  await expect(page.locator("[data-test=query-fields] .mi[data-field=priority]")).toHaveAttribute("data-group", "Entry field");
+  // a heading closes and opens its group; what is closed stays closed for the session, in every list of fields
+  const entryGroup = page.locator("[data-test=query-group]", { hasText: /^Entry$/ });
+  await entryGroup.click();
+  await expect(entryGroup).toHaveAttribute("aria-expanded", "false");
+  await expect(page.locator("[data-test=query-fields] .mi[data-field=base]")).toHaveCount(0);
+  await expect(page.locator("[data-test=query-fields] .mi[data-field=finished]")).toBeVisible();
+  await page.locator("[data-test=query-find]").fill("based"); // a name typed is found in a closed group too
+  await expect(page.locator("[data-test=query-fields] .mi[data-field=base]")).toBeVisible();
+  await page.locator("[data-test=query-find]").fill("");
+  await page.reload();
+  await page.locator("[data-test=query-add]").click();
+  await expect(entryGroup).toHaveAttribute("aria-expanded", "false");
+  await entryGroup.click();
+  await expect(page.locator("[data-test=query-fields] .mi[data-field=base]")).toBeVisible();
+  await page.reload(); // (the list opens with the search box focused again)
+  await page.locator("[data-test=query-add]").click();
+  await expect(entryGroup).toHaveAttribute("aria-expanded", "true");
   // the list is narrowed by a part of the name, anywhere in it
   await expect(page.locator("[data-test=query-find]")).toBeFocused();
   await page.locator("[data-test=query-find]").fill("IT");
@@ -714,6 +736,8 @@ test("query builder: links by their ends and role, comments by what they are on,
   await expect(fields.locator(".mi").nth(0)).toHaveText("From");
   await expect(fields.locator(".mi").nth(1)).toHaveText("Role");
   await expect(fields.locator(".mi").nth(2)).toHaveText("To");
+  await expect(fields.locator("[data-test=query-group]").first()).toHaveText("Link");
+  await expect(fields.locator('.mi[data-field="created"]')).toHaveAttribute("data-group", "General");
   await expect(fields.locator('.mi[data-field="title"], .mi[data-field="base"], .mi[data-field="finished"]')).toHaveCount(0);
   // from: a query typed in the end's own field
   await fields.locator('.mi[data-field="source"]').click();

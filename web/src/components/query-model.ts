@@ -19,7 +19,9 @@ export interface QueryField {
   id: string;
   name: string;
   input: Input;
-  group: "General" | "Fields";
+  /** What the field belongs to, as in the columns dialog: "General", "Entry", "Link", "Comment" for
+   *  the built-in ones (builtins.ts), "Field", "Entry field" or "Document field" for configured ones. */
+  group: string;
   /** enum: the options, known or to be loaded. */
   options?: EnumOption[];
   load?: () => Promise<EnumOption[]>;

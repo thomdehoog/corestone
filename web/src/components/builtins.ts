@@ -74,6 +74,10 @@ export function builtinsOf(kind: Kind | ""): (Builtin | typeof FIELDS)[] {
     .filter((def) => def === FIELDS || kind !== "document" || def.group !== "Entry");
 }
 
+/** The groups in the order they are listed: what only the kind shown has, what every artifact
+ *  has, then the configured fields. */
+export const GROUPS = ["Link", "Comment", "General", "Entry", "Field", "Entry field", "Document field"];
+
 /** The group of a configured field. In a table of entries and documents together (mixed): "Entry
  *  field" or "Document field" when only types of that kind have it, "Field" when both have it; in
  *  a table of one kind always "Field". */

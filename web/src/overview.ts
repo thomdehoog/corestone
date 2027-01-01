@@ -142,6 +142,13 @@ export class Overview extends LightElement {
   private typeName(row: Pick<Summary, "folder" | "type">, ctx: TableContext) { return this.schemaOf(row)?.displayName ?? ctx.typeName(row); }
 
   /** What a comment is about: the subject's kind, or a reply to another comment. */
+  /** The base of an overlay as "HID - title"; its GUID when it is not known. */
+  private baseLabel(row: Summary, ctx: TableContext): string {
+    if (!row.base) return "";
+    const b = ctx.related[row.base];
+    return [b?.hid, b?.title].filter(Boolean).join(" - ") || row.base;
+  }
+
   /** The comment a reply answers, as its author and excerpt; empty for a top-level comment. */
   private parentLabel(row: Summary, ctx: TableContext): string {
     if (!row.parent) return "";
@@ -182,6 +189,11 @@ export class Overview extends LightElement {
     const author: Column = { id: "$author", name: "Author", render: (row) => row.author || "\u2014" };
     const modified: Column = { id: "$modified", name: "Modified", cls: "muted", title: (row) => fmtTime(row.modifiedAt), render: (row) => relTime(row.modifiedAt) };
     const modifiedBy: Column = { id: "$modified_by", name: "Modified by", render: (row) => row.modifiedBy || "\u2014" };
+    const linkCount: Column = { id: "$link_count", name: "Links", cls: "social link-count", title: (row) => `${row.links} ${row.links === 1 ? "link" : "links"}`, render: (row) => `⇄ ${row.links}` };
+    const commentCount: Column = { id: "$comment_count", name: "Comments", cls: "social comment-count", title: (row) => `${row.comments} ${row.comments === 1 ? "comment" : "comments"}`, render: (row) => `✎ ${row.comments}` };
+    const base: Column = { id: "$base", name: "Based on", title: (row, ctx) => this.baseLabel(row, ctx),
+      render: (row, ctx) => row.base ? html`<corestone-ref icon .artifact=${ctx.related[row.base]} guid=${row.base} .text=${this.baseLabel(row, ctx)} @click=${this.quiet}></corestone-ref>` : "" };
+    const baseOf: Column = { id: "$base_of", name: "Base of", cls: "muted", title: (row) => row.baseOf ? "Other entries are based on this one" : "", render: (row) => row.baseOf ? "Yes" : "No" };
     return [
       ...(links ? [
         { id: "$source", name: "From", render: (row, ctx) => this.endpoint(row.source, ctx) },
@@ -192,6 +204,7 @@ export class Overview extends LightElement {
           render: (row) => html`<corestone-type-icon .kind=${row.kind} .type=${row.type} .folder=${row.folder} .schema=${this.schemaOf(row) ?? null}></corestone-type-icon>` },
         { id: "$subject", name: "On", title: (row, ctx) => this.subjectLabel(row, ctx), render: (row, ctx) => this.subject(row, ctx) },
         { id: "$excerpt", name: "Comment", title: (row) => row.excerpt ?? "", render: (row) => row.excerpt ?? "" },
+        { id: "$reply_count", name: "Replies", cls: "social reply-count", title: (row) => row.replies ? `${row.replies} ${row.replies === 1 ? "reply" : "replies"}` : "Not answered", render: (row) => `↩ ${row.replies ?? 0}` },
         { id: "$parent", name: "Reply to", cls: "muted", title: (row, ctx) => this.parentLabel(row, ctx), render: (row, ctx) => this.parentLabel(row, ctx) },
         author,
       ] satisfies Column[] : [
@@ -214,6 +227,7 @@ export class Overview extends LightElement {
         created,
         modified,
         { ...modifiedBy, hidden: true },
+        { ...commentCount, hidden: true },
       ] satisfies Column[] : comments ? [
         created,
         { ...modified, hidden: true },
@@ -222,11 +236,14 @@ export class Overview extends LightElement {
           title="Open this comment on its own" @click=${(e: MouseEvent) => { e.stopPropagation(); navigate({ guid: row.guid, folder: this.s.route.folder, tab: "" }); }}>Details</button>` },
       ] satisfies Column[] : [
         folderColumn(),
-        { id: "$social", name: "Social", cls: "social", title: () => "links · comments", render: (row) => `⇄ ${row.links} · ✎ ${row.comments}` },
+        linkCount,
+        commentCount,
         modified,
         { ...author, hidden: true },
         { ...created, hidden: true },
         { ...modifiedBy, hidden: true },
+        { ...base, hidden: true },
+        { ...baseOf, hidden: true },
       ] satisfies Column[]),
     ];
   }

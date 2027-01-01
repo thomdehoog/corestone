@@ -343,8 +343,8 @@ func (c *compiler) term(n *query.Node, a string) []any {
 	if n.Up > 0 && n.Field != "folder" {
 		return c.never(n, "~%d is for folder only (folder~1 is the parent folder)", n.Up)
 	}
-	if n.Reverse && n.Field != "base" {
-		return c.never(n, "~ in front is for base only (~base:REQ-1 is the base of REQ-1)")
+	if n.Reverse && n.Field != "base" && n.Field != "parent" {
+		return c.never(n, "~ in front is for base and parent only (~base:REQ-1 is the base of REQ-1)")
 	}
 	if query.Ends[n.Field] && n.Sub == "" {
 		return c.end(n, a)
@@ -413,6 +413,20 @@ func (c *compiler) term(n *query.Node, a string) []any {
 			return seq("COALESCE(" + a + ".base, '') = ''")
 		}
 		return cat(seq("EXISTS (SELECT 1 FROM artifacts o WHERE o.guid = "+a+".base AND "), named("o"), seq(")"))
+	case "parent":
+		// parent:X: the comment answers the comment X; ~parent:X: it is the comment X answers
+		if cmp != "" {
+			return c.never(n, "parent cannot be compared")
+		}
+		switch {
+		case n.Reverse && n.Null:
+			return seq("NOT EXISTS (SELECT 1 FROM artifacts o WHERE o.parent = " + a + ".guid)")
+		case n.Reverse:
+			return seq("EXISTS (SELECT 1 FROM artifacts o WHERE o.parent = "+a+".guid AND o.guid = lower(", bound{n.Value}, "))")
+		case n.Null:
+			return seq("COALESCE(" + a + ".parent, '') = ''")
+		}
+		return seq(a+".parent = lower(", bound{n.Value}, ")")
 	case "created", "modified":
 		col := a + "." + n.Field + "_at"
 		if n.Null {

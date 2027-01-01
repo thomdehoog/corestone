@@ -27,6 +27,10 @@ export interface Summary {
   etag?: string;
   createdAt?: string;
   modifiedAt?: string;
+  /** Another artifact is based on this one. */
+  baseOf?: boolean;
+  /** Comments that answer this comment. */
+  replies?: number;
   links: number;
   comments: number;
 }

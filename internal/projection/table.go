@@ -21,7 +21,7 @@ import (
 // ("title" is "$title"); any other name is a field id.
 
 // builtinSort are the built-in fields that are sorted by their column.
-var builtinSort = map[string]bool{"title": true, "hid": true, "type": true, "folder": true, "author": true, "modified_by": true, "created": true, "modified": true}
+var builtinSort = map[string]bool{"title": true, "hid": true, "type": true, "folder": true, "author": true, "modified_by": true, "base": true, "base_of": true, "parent": true, "link_count": true, "comment_count": true, "reply_count": true, "created": true, "modified": true}
 
 // sortLevel resolves a written sort level to its column and direction.
 func sortLevel(level string) (col string, descending bool) {
@@ -134,8 +134,18 @@ func sortColumn(col string, arg func(any) string) ([]sortKey, []string, error) {
 			ORDER BY w.n) || ` + strconv.Itoa(rankEmpty), fixed: true}}, nil, nil
 	case "$folder":
 		return textKeys("a.folder"), nil, nil
-	case "$social":
+	case "$link_count":
 		return valueKeys("(SELECT count(*) FROM artifacts l WHERE l.kind = 'link' AND (l.source = a.guid OR l.target = a.guid))"), nil, nil
+	case "$comment_count":
+		return valueKeys("(SELECT count(*) FROM artifacts c WHERE c.kind = 'comment' AND c.subject = a.guid)"), nil, nil
+	case "$reply_count":
+		return valueKeys("(SELECT count(*) FROM artifacts r WHERE r.parent = a.guid)"), nil, nil
+	case "$base":
+		// as the column shows the base: "HID - title"
+		return textKeys("(SELECT concat_ws(' - ', NULLIF(b.hid, ''), NULLIF(b.title, '')) FROM artifacts b WHERE b.guid = a.base)"), nil, nil
+	case "$base_of":
+		// no before yes
+		return valueKeys("EXISTS (SELECT 1 FROM artifacts o WHERE o.base = a.guid)"), nil, nil
 	case "$modified":
 		return valueKeys("a.modified_at"), nil, nil
 	case "$created":

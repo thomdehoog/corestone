@@ -97,6 +97,17 @@ func TestTableQueryOrder(t *testing.T) {
 	check("comment subject label", comments, []string{asc("$subject"), asc("$author")}, "c1 c3 c2")
 	check("comment parent, replies first", comments, []string{asc("$parent"), asc("$author")}, "c3 c1 c2")
 	check("comment author", comments, []string{desc("$author")}, "c3 c2 c1")
+	check("links counted", entries, []string{desc("$link_count"), hid}, "e2 e1 e5 e3 e4")
+	check("comments counted", entries, []string{desc("$comment_count"), hid}, "e3 e2 e5 e1 e4")
+	check("comments of links counted", Query{Kinds: []model.Kind{model.KindLink}, Subtree: true}, []string{desc("$comment_count")}, "l1 l2")
+	check("replies counted, unanswered first", comments, []string{asc("$reply_count"), asc("$author")}, "c2 c3 c1")
+	// parent: the comment a reply answers; ~parent reads it the other way round
+	for q, want := range map[string]string{
+		"kind:comment AND parent:NULL": "c1 c2", "NOT parent:NULL": "c3", "parent:" + c1: "c3", "parent:" + strings.ToUpper(c1): "c3",
+		"~parent:" + c3: "c1", "kind:comment AND ~parent:NULL": "c2 c3", "NOT ~parent:NULL": "c1", "parent:" + c2: "",
+	} {
+		check(q, Query{Lang: q, Subtree: true}, []string{asc("$author")}, want)
+	}
 
 	res, err := p.QueryIDs(ctx, entries, []string{hid}, 2)
 	if err != nil || res.Total != 5 || len(res.IDs) != 2 || !res.Truncated {

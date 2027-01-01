@@ -321,6 +321,7 @@ var ddl = []string{
 	`CREATE INDEX IF NOT EXISTS artifacts_target ON artifacts (target) WHERE target IS NOT NULL`,
 	`CREATE INDEX IF NOT EXISTS artifacts_subject ON artifacts (subject) WHERE subject IS NOT NULL`,
 	`CREATE INDEX IF NOT EXISTS artifacts_base ON artifacts (base) WHERE base IS NOT NULL`,
+	`CREATE INDEX IF NOT EXISTS artifacts_parent ON artifacts (parent) WHERE parent IS NOT NULL`,
 	`CREATE INDEX IF NOT EXISTS artifacts_file_path ON artifacts (file_path)`,
 	`CREATE INDEX IF NOT EXISTS artifacts_tsv ON artifacts USING GIN (tsv)`,
 	`CREATE TABLE IF NOT EXISTS artifact_fields (

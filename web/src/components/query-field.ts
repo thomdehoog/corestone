@@ -40,7 +40,7 @@ export function queryFields(schemas: Schema[], folder: string, type: string, sou
   if (kind === "link") {
     out = [end("source", "From"), ...typeField("Role"), end("target", "To"), ...dates];
   } else if (kind === "comment") {
-    out = [end("subject", "On"), general("", "Text", "text"), ...(own.length > 1 ? typeField("Type") : []), ...dates];
+    out = [end("subject", "On"), general("", "Text", "text"), general("parent", "Reply to", "empty"), general("~parent", "Replies", "empty"), ...(own.length > 1 ? typeField("Type") : []), ...dates];
   } else {
     out = [
       general("", "Text", "text"), ...typeField("Type"),

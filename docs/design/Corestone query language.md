@@ -335,7 +335,7 @@ reserved as sub-names, not as field ids: `status.transition` is the workflow fie
 | Name | For |
 |---|---|
 | `defined` | whether a type has a field (section 7) |
-| `link_count`, `comment_count` | the number of links and of comments of an artifact; table columns already (section 4.7), criteria later (section 9) |
+| `link_count`, `comment_count`, `reply_count` | the number of links and of comments of an artifact, and of replies to a comment; table columns already (section 4.7), criteria later (section 9) |
 | `base_of` | whether something is based on the artifact; a table column already (section 4.7), in a query it is `~base` |
 | `id` | an alias of `guid` or `hid` that users will try |
 | `text` | the full text, as the field-less search does (section 4.3) |
@@ -365,6 +365,7 @@ is `~$modified`).
 | `source`, `target`, `subject` | From, To, On | yes | yes |
 | `parent` | Reply to | yes | yes |
 | `link_count`, `comment_count` | Links, Comments | later | yes, each sorted by its own number |
+| `~parent` / `reply_count` | Replies | yes, as `~parent` (`~parent:NULL`: not answered) | yes, as `$reply_count`: the number of replies |
 | no field (the full text), `finished`, `valid`, `has_link`, `guid` | | yes | no |
 | `state` (all workflow states of the artifact), `excerpt` (the start of a comment) | State, Comment | no | yes |
 

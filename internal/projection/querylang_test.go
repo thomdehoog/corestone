@@ -219,8 +219,22 @@ func TestQueryLanguageBase(t *testing.T) {
 			t.Errorf("%s: got %q %v, want %q", c.q, got, res.Warnings, c.want)
 		}
 	}
+	// the columns of both directions sort: the base as "HID - title", base of as no before yes
+	for _, c := range []struct{ level, want string }{{"$base", "mid leaf root other"}, {"~$base", "leaf mid root other"}, {"base_of", "leaf other root mid"}} {
+		res, err := p.QueryIDs(ctx, Query{Subtree: true, Kinds: []model.Kind{model.KindEntry}}, []string{c.level, "$hid"}, 0)
+		if err != nil {
+			t.Fatalf("%s: %v", c.level, err)
+		}
+		var got []string
+		for _, id := range res.IDs {
+			got = append(got, name[id])
+		}
+		if strings.Join(got, " ") != c.want {
+			t.Errorf("sorted by %s: got %v, want %s", c.level, got, c.want)
+		}
+	}
 	// no workflow here marks a final state: finished says so instead of silently finding nothing
-	for q, want := range map[string]string{"~title:x": "~ in front is for base only", "base:>P-1": "base cannot be compared", "finished:true": "no workflow marks a state as final"} {
+	for q, want := range map[string]string{"~title:x": "~ in front is for base and parent only", "parent:>x": "parent cannot be compared", "base:>P-1": "base cannot be compared", "finished:true": "no workflow marks a state as final"} {
 		res, err := p.QueryIDs(ctx, Query{Lang: q, Subtree: true}, nil, 0)
 		if err != nil || len(res.IDs) != 0 || len(res.Warnings) != 1 || !strings.Contains(res.Warnings[0].Message, want) {
 			t.Errorf("%s: %+v %v", q, res, err)

@@ -240,4 +240,6 @@ type Summary struct {
 	ModifiedAt *time.Time     `json:"modifiedAt,omitempty"`
 	Links      int            `json:"links"`
 	Comments   int            `json:"comments"`
+	Replies    int            `json:"replies,omitempty"` // comments that answer this comment
+	BaseOf     bool           `json:"baseOf,omitempty"`  // another artifact is based on this one
 }

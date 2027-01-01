@@ -81,13 +81,13 @@ test("relationships: typed links both ways, removal, and endpoint rules", async 
   await page.goto(`/artifact/${r2.meta.guid}`);
   await expect(page.locator("#sec-relationships .link-row", { hasText: "is related to" }).locator(".arrow")).toHaveText("←");
   await expect(page.locator("#sec-relationships .link-row .type")).toHaveText("is related to");
-  await expect(page.locator("corestone-overview table.grid tbody tr", { hasText: `Req B ${id}` }).locator(".social")).toContainText("⇄ 1");
+  await expect(page.locator("corestone-overview table.grid tbody tr", { hasText: `Req B ${id}` }).locator(".link-count")).toContainText("⇄ 1");
   // removing a link waits for Save too; ↺ would keep it
   await page.locator("#sec-relationships .link-row button").click();
   await expect(page.locator("#sec-relationships .link-row.pending-remove")).toHaveCount(1);
   await page.locator("[data-test=save]").click();
   await expect(page.locator("#sec-relationships .link-row")).toHaveCount(0);
-  await expect(page.locator("corestone-overview table.grid tbody tr", { hasText: `Req B ${id}` }).locator(".social")).toContainText("⇄ 0");
+  await expect(page.locator("corestone-overview table.grid tbody tr", { hasText: `Req B ${id}` }).locator(".link-count")).toContainText("⇄ 0");
   // endpoint rule violation surfaces as a toast, not a silent failure
   await page.goto(`/artifact/${t1.meta.guid}`);
   await page.locator("#sec-relationships .actions button", { hasText: "verifies" }).click();

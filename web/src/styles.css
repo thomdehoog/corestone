@@ -95,8 +95,9 @@ corestone-sidebar { display: flex; flex-direction: column; min-height: 0; min-wi
 .qb-locked { gap: 4px; padding: 2px 6px; color: var(--muted); cursor: help; margin-right: 2px; flex-shrink: 1; min-width: 0; }
 .qb-locked .qb-label { max-width: 200px; }
 .qb-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 260px; }
+/* on a criterion NOT only stands when it is switched on, red and bold; it is switched on in the criterion's editor */
 .qb-not { font-size: 10px; font-weight: 700; letter-spacing: 0.4px; color: var(--muted); opacity: 0.45; border-right: 1px solid var(--border) !important; }
-.qb-not.on { opacity: 1; color: var(--danger); }
+.qb-not.on { opacity: 1; color: var(--danger); font-weight: 800; }
 .qb-head { justify-content: space-between; }
 .qb-not.standalone { border: 1px solid var(--border) !important; border-radius: 6px; background: none; cursor: pointer; padding: 2px 7px; }
 .qb-not.standalone.on { border-color: var(--danger) !important; }

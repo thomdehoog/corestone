@@ -477,8 +477,8 @@ export class QueryFieldElement extends LightElement {
             ${i ? html`<button class="qb-join ${c.join.toLowerCase()}" data-test="query-join" title="How the two criteria are joined"
               @click=${(e: Event) => this.show({ kind: "join", index: i }, e.currentTarget as HTMLElement)}>${c.join}</button>` : nothing}
             <span class="qb-clause">
-              <button class="qb-not ${c.not ? "on" : ""}" data-test="query-not" aria-pressed=${c.not ? "true" : "false"} title=${c.not ? "Not: switched on" : "Not: switched off"}
-                @click=${() => this.built(this.clauses.map((x, j) => (j === i ? { ...x, not: !x.not } : x)))}>NOT</button>
+              ${c.not ? html`<button class="qb-not on" data-test="query-not" aria-pressed="true" title="Not: the criterion finds what does not match. A click switches it off; it is switched on where the criterion is changed."
+                @click=${() => this.built(this.clauses.map((x, j) => (j === i ? { ...x, not: false } : x)))}>NOT</button>` : nothing}
               <button class="qb-label" data-test="query-clause" title="Change" @click=${(e: Event) => this.edit(this.fieldOf(c), i, (e.currentTarget as HTMLElement).parentElement)}>${clauseLabel(c)}</button>
               <button class="qb-remove" data-test="query-remove" aria-label="Remove the criterion" title="Remove" @click=${() => this.built(this.clauses.filter((_, j) => j !== i))}>×</button>
             </span>`)}${this.input(true)}</div>

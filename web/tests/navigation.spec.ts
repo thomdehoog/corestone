@@ -545,8 +545,19 @@ test("query builder: criteria as buttons, NOT, the operator between them, a rang
   await expect(page.locator("[data-test=query-join]")).toHaveText("OR");
   await expect(page.locator("corestone-query-field .ui-pop:visible")).toHaveCount(0);
   await expect(rows).toHaveCount(2);
-  // NOT is switched on and off per criterion
-  await page.locator("[data-test=query-not]").first().click();
+  // NOT only stands on a criterion when it is on: switched on in the editor, off by a click on it
+  await expect(page.locator("[data-test=query-not]")).toHaveCount(0);
+  await clauses.first().click();
+  await page.locator("[data-test=query-editor-not]").click();
+  await page.locator("[data-test=query-apply]").click();
+  await expect(page.locator("[data-test=query-not]")).toHaveCount(1);
+  await expect(rows).toHaveCount(3);
+  await page.locator("[data-test=query-not]").click();
+  await expect(page.locator("[data-test=query-not]")).toHaveCount(0);
+  await expect(rows).toHaveCount(2);
+  await clauses.first().click();
+  await page.locator("[data-test=query-editor-not]").click();
+  await page.locator("[data-test=query-apply]").click();
   await expect(page.locator("[data-test=query-not]").first()).toHaveAttribute("aria-pressed", "true");
   await expect(rows).toHaveCount(3);
   // a criterion opens its editor again; the criteria survive a reload
@@ -566,7 +577,7 @@ test("query builder: criteria as buttons, NOT, the operator between them, a rang
   await page.locator("[data-test=search]").fill("");
   await page.locator("[data-test=query-add]").click();
   const kept = page.locator("[data-test=query-history-item]");
-  await expect(kept).toHaveText(["NOT Priority: low, high", "Effort: 2 – 5", "Priority: high"]);
+  await expect(kept).toHaveText(["NOT Priority: low, high", "NOT Priority: high", "Effort: 2 – 5", "Priority: high"]);
   // NOT is also set in the editor, so a criterion with NOT can be made in one go, and pinned
   await page.locator("[data-test=query-fields] .mi[data-field=priority]").click();
   await page.locator("[data-test=query-editor-not]").click();
@@ -581,8 +592,8 @@ test("query builder: criteria as buttons, NOT, the operator between them, a rang
   await page.locator("[data-test=query-clear]").click();
   await page.locator("[data-test=query-add]").click();
   await expect(kept.first()).toHaveText("NOT Priority: low");
-  await page.locator("[data-test=query-pin]").nth(3).click();
-  await expect(kept).toHaveText(["Priority: high", "NOT Priority: low", "NOT Priority: low, high", "Effort: 2 – 5"]);
+  await page.locator("[data-test=query-pin]").nth(4).click();
+  await expect(kept).toHaveText(["Priority: high", "NOT Priority: low", "NOT Priority: low, high", "NOT Priority: high", "Effort: 2 – 5"]);
   await kept.first().click();
   await expect(clauses).toHaveText(["Priority: high"]);
   await expect(rows).toHaveCount(1);

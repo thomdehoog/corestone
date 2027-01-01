@@ -21,7 +21,7 @@ import (
 // ("title" is "$title"); any other name is a field id.
 
 // builtinSort are the built-in fields that are sorted by their column.
-var builtinSort = map[string]bool{"title": true, "hid": true, "type": true, "folder": true, "author": true, "created": true, "modified": true}
+var builtinSort = map[string]bool{"title": true, "hid": true, "kind": true, "type": true, "folder": true, "author": true, "modified_by": true, "base": true, "base_of": true, "parent": true, "link_count": true, "comment_count": true, "reply_count": true, "created": true, "modified": true}
 
 // sortLevel resolves a written sort level to its column and direction.
 func sortLevel(level string) (col string, descending bool) {
@@ -122,7 +122,9 @@ func sortColumn(col string, arg func(any) string) ([]sortKey, []string, error) {
 		return []sortKey{{expr: "a.hid IS NULL", fixed: true}, {expr: "a.hid_prefix"}, {expr: "a.hid_num"}, {expr: "a.hid"}, {expr: "a.guid"}}, nil, nil
 	case "$title":
 		return textKeys("COALESCE(NULLIF(a.title, ''), a.kind)"), nil, nil
-	case "$type", "$role":
+	case "$kind":
+		return textKeys("a.kind"), nil, nil
+	case "$type":
 		return textKeys("COALESCE(" + confPath("a", "'label'") + " #>> '{}', a.type)"), nil, nil
 	case "$state":
 		// One rank per workflow field of the type, in the fields' order;
@@ -134,23 +136,36 @@ func sortColumn(col string, arg func(any) string) ([]sortKey, []string, error) {
 			ORDER BY w.n) || ` + strconv.Itoa(rankEmpty), fixed: true}}, nil, nil
 	case "$folder":
 		return textKeys("a.folder"), nil, nil
-	case "$social":
+	case "$link_count":
 		return valueKeys("(SELECT count(*) FROM artifacts l WHERE l.kind = 'link' AND (l.source = a.guid OR l.target = a.guid))"), nil, nil
+	case "$comment_count":
+		return valueKeys("(SELECT count(*) FROM artifacts c WHERE c.kind = 'comment' AND c.subject = a.guid)"), nil, nil
+	case "$reply_count":
+		return valueKeys("(SELECT count(*) FROM artifacts r WHERE r.parent = a.guid)"), nil, nil
+	case "$base":
+		// as the column shows the base: "HID - title"
+		return textKeys("(SELECT concat_ws(' - ', NULLIF(b.hid, ''), NULLIF(b.title, '')) FROM artifacts b WHERE b.guid = a.base)"), nil, nil
+	case "$base_of":
+		// no before yes
+		return valueKeys("EXISTS (SELECT 1 FROM artifacts o WHERE o.base = a.guid)"), nil, nil
 	case "$modified":
 		return valueKeys("a.modified_at"), nil, nil
 	case "$created":
 		return valueKeys("a.created_at"), nil, nil
 	case "$author":
-		return textKeys("CASE WHEN a.kind = 'link' THEN a.created_author ELSE a.author END"), nil, nil
+		return textKeys("COALESCE(NULLIF(a.author, ''), a.created_author)"), nil, nil
+	case "$modified_by":
+		return textKeys("a.modified_author"), nil, nil
 	case "$excerpt":
 		return textKeys("a.excerpt"), nil, nil
 	case "$source":
 		return textKeys(endpointLabel("es", "a.source")), []string{joinSource}, nil
 	case "$target":
 		return textKeys(endpointLabel("et", "a.target")), []string{joinTarget}, nil
-	case "$kind":
-		return valueKeys(`CASE WHEN COALESCE(a.parent, '') <> '' THEN 4 WHEN s.guid IS NULL THEN NULL
-			ELSE CASE s.kind WHEN 'entry' THEN 1 WHEN 'document' THEN 2 WHEN 'link' THEN 3 ELSE 4 END END`), []string{joinSubject}, nil
+	case "$parent":
+		// as the column shows the answered comment: its author and excerpt
+		return textKeys(`(SELECT concat_ws(': ', NULLIF(COALESCE(NULLIF(pc.author, ''), pc.created_author), ''), NULLIF(pc.excerpt, ''))
+			FROM artifacts pc WHERE pc.guid = a.parent)`), nil, nil
 	case "$subject":
 		return textKeys(`CASE WHEN s.guid IS NULL THEN a.subject
 			WHEN s.kind <> 'link' THEN COALESCE(NULLIF(concat_ws(' ', NULLIF(s.hid, ''), NULLIF(s.title, '')), ''), s.guid)
@@ -291,7 +306,7 @@ func (p *DB) QueryIDs(ctx context.Context, q Query, levels []string, limit int) 
 				joins = append(joins, j)
 			}
 		}
-		needCfg = needCfg || !strings.HasPrefix(col, "$") || col == "$type" || col == "$role" || col == "$state" || col == "$subject"
+		needCfg = needCfg || !strings.HasPrefix(col, "$") || col == "$type" || col == "$state" || col == "$subject"
 		needSubjects = needSubjects || col == "$subject"
 	}
 	if q.Text != "" {

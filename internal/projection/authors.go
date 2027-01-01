@@ -8,11 +8,23 @@ import (
 	"github.com/lib/pq"
 )
 
-// fillLinkAuthors derives creators from the same commits as created_at.
-// It also backfills older projections without changing repository documents.
-func (p *DB) fillLinkAuthors(ctx context.Context, tx *sql.Tx) error {
-	rows, err := tx.QueryContext(ctx, `SELECT DISTINCT created_commit FROM artifacts
-		WHERE kind = 'link' AND created_author = '' AND created_commit IS NOT NULL AND created_commit <> ''`)
+// fillAuthors derives every artifact's creator (created_author) and last
+// changer (modified_author) from the git authors of created_commit and
+// modified_commit, the same commits as created_at and modified_at. Rows whose
+// commit changed have their author reset to "" by the writer; this fills them,
+// and also older projections without the columns, without changing documents.
+func (p *DB) fillAuthors(ctx context.Context, tx *sql.Tx) error {
+	for _, col := range [...]struct{ author, commit string }{{"created_author", "created_commit"}, {"modified_author", "modified_commit"}} {
+		if err := p.fillAuthorColumn(ctx, tx, col.author, col.commit); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (p *DB) fillAuthorColumn(ctx context.Context, tx *sql.Tx, author, commit string) error {
+	rows, err := tx.QueryContext(ctx, `SELECT DISTINCT `+commit+` FROM artifacts
+		WHERE `+author+` = '' AND `+commit+` IS NOT NULL AND `+commit+` <> ''`)
 	if err != nil {
 		return unavailable(err)
 	}
@@ -37,15 +49,15 @@ func (p *DB) fillLinkAuthors(ctx context.Context, tx *sql.Tx) error {
 			return err
 		}
 		if len(entries) != len(batch) {
-			return fmt.Errorf("link authors: expected %d creation commits, got %d", len(batch), len(entries))
+			return fmt.Errorf("%s: expected %d commits, got %d", author, len(batch), len(entries))
 		}
 		shas, authors := make([]string, len(entries)), make([]string, len(entries))
 		for i, entry := range entries {
 			shas[i], authors[i] = entry.SHA, entry.Author
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE artifacts a SET created_author = c.author
+		if _, err := tx.ExecContext(ctx, `UPDATE artifacts a SET `+author+` = c.author
 			FROM unnest($1::text[], $2::text[]) AS c(sha, author)
-			WHERE a.kind = 'link' AND a.created_commit = c.sha AND a.created_author = ''`,
+			WHERE a.`+commit+` = c.sha AND a.`+author+` = ''`,
 			pq.Array(shas), pq.Array(authors)); err != nil {
 			return unavailable(err)
 		}

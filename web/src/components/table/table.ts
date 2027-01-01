@@ -22,6 +22,8 @@ export interface TableColumn<T = Summary> {
   cls?: string;
   /** False for columns without an order (buttons). */
   sortable?: boolean;
+  /** What the column belongs to, named in the columns dialog: "General", "Entry", "Link", "Comment", "Field", "Entry field", "Document field". */
+  group?: string;
   /** Not shown unless chosen (in the table's view). */
   hidden?: boolean;
   render: (row: T, ctx: TableContext) => unknown;

@@ -635,7 +635,8 @@ func (p *DB) phaseHistory(ctx context.Context, head string) error {
 	defer tx.Rollback()
 	for g, m := range modified {
 		c := created[g]
-		if _, err := tx.ExecContext(ctx, `UPDATE artifacts SET modified_at = $1, modified_commit = $2, created_at = $3, created_commit = $4 WHERE guid = $5`,
+		if _, err := tx.ExecContext(ctx, `UPDATE artifacts SET modified_at = $1, modified_commit = $2, created_at = $3, created_commit = $4,
+			created_author = '', modified_author = '' WHERE guid = $5`,
 			m.t, m.c, c.t, c.c, g); err != nil {
 			return unavailable(err)
 		}
@@ -716,7 +717,7 @@ func (p *DB) phaseHistory(ctx context.Context, head string) error {
 			}
 		}
 	}
-	if err := p.fillLinkAuthors(ctx, tx); err != nil {
+	if err := p.fillAuthors(ctx, tx); err != nil {
 		return err
 	}
 	return unavailable(tx.Commit())

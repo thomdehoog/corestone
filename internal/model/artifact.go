@@ -230,8 +230,9 @@ type Summary struct {
 	Target     string         `json:"target,omitempty"`
 	Subject    string         `json:"subject,omitempty"`
 	Parent     string         `json:"parent,omitempty"`
-	Author     string         `json:"author,omitempty"`
-	Excerpt    string         `json:"excerpt,omitempty"` // comments: first line of the text
+	Author     string         `json:"author,omitempty"`     // creator (comments: the author they name)
+	ModifiedBy string         `json:"modifiedBy,omitempty"` // author of the last change
+	Excerpt    string         `json:"excerpt,omitempty"`    // comments: first line of the text
 	Created    string         `json:"created,omitempty"`
 	Fields     map[string]any `json:"fields,omitempty"`
 	ETag       string         `json:"etag,omitempty"`
@@ -239,4 +240,6 @@ type Summary struct {
 	ModifiedAt *time.Time     `json:"modifiedAt,omitempty"`
 	Links      int            `json:"links"`
 	Comments   int            `json:"comments"`
+	Replies    int            `json:"replies,omitempty"` // comments that answer this comment
+	BaseOf     bool           `json:"baseOf,omitempty"`  // another artifact is based on this one
 }

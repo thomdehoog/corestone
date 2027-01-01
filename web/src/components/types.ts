@@ -17,13 +17,20 @@ export interface Summary {
   target?: string;
   subject?: string;
   parent?: string;
+  /** Creator (comments: the author they name). */
   author?: string;
+  /** Author of the last change. */
+  modifiedBy?: string;
   excerpt?: string;
   created?: string;
   fields?: Record<string, unknown>;
   etag?: string;
   createdAt?: string;
   modifiedAt?: string;
+  /** Another artifact is based on this one. */
+  baseOf?: boolean;
+  /** Comments that answer this comment. */
+  replies?: number;
   links: number;
   comments: number;
 }

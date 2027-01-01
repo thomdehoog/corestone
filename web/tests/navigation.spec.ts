@@ -78,7 +78,8 @@ test("overview: kind menu, schema columns, subtree, sorting stability, social co
   await expect(table.locator("tbody tr")).toHaveCount(4);
   const alpha = table.locator("tbody tr", { hasText: `Alpha one ${id}` });
   await expect(alpha).toContainText("high");
-  await expect(alpha.locator(".social")).toContainText("⇄ 1 · ✎ 1");
+  await expect(alpha.locator(".link-count")).toHaveText("⇄ 1");
+  await expect(alpha.locator(".comment-count")).toHaveText("✎ 1");
   // what is shown: one button with the icon of the active view, which opens a menu of all of them
   const kind = page.locator("[data-test=kind]");
   const menu = page.locator("[data-test=kind-menu]");

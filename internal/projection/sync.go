@@ -271,7 +271,7 @@ func (p *DB) ProjectCommit(ctx context.Context, tx *sql.Tx, commit string, chang
 			return err
 		}
 	}
-	if err := p.fillLinkAuthors(ctx, tx); err != nil {
+	if err := p.fillAuthors(ctx, tx); err != nil {
 		return err
 	}
 	return p.recordCommit(ctx, tx, commit, changes)
@@ -333,7 +333,8 @@ func (p *DB) upsertRecord(ctx context.Context, tx *sql.Tx, r *record, commit str
 			base = EXCLUDED.base, source = EXCLUDED.source, target = EXCLUDED.target, subject = EXCLUDED.subject, parent = EXCLUDED.parent,
 			author = EXCLUDED.author, created = EXCLUDED.created, fields = EXCLUDED.fields,
 			search_text = EXCLUDED.search_text, valid = EXCLUDED.valid, error = EXCLUDED.error,
-			modified_at = EXCLUDED.modified_at, modified_commit = EXCLUDED.modified_commit, excerpt = EXCLUDED.excerpt`,
+			modified_at = EXCLUDED.modified_at, modified_commit = EXCLUDED.modified_commit, excerpt = EXCLUDED.excerpt,
+			modified_author = CASE WHEN artifacts.modified_commit IS NOT DISTINCT FROM EXCLUDED.modified_commit THEN artifacts.modified_author ELSE '' END`,
 		r.GUID, string(r.Kind), r.Type, r.Title, hid, r.Folder, PathOf(r.Folder), r.Path, r.BlobSHA,
 		nullable(r.Base), nullable(r.Source), nullable(r.Target), nullable(r.Subject), nullable(r.Parent),
 		r.Author, r.Created, r.FieldsJ, r.Search, r.Valid, r.Error, when, commit, r.Excerpt)

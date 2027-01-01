@@ -517,8 +517,8 @@ func (f *Foundation) TableQuery(ctx context.Context, q projection.Query, sort []
 }
 
 // TableRows are the rows of a generic table plus the artifacts they
-// point at (link endpoints, comment subjects and the endpoints of link
-// subjects), so a client can label them without further requests.
+// point at (link endpoints, comment subjects, parents, bases and the endpoints
+// of link subjects), so a client can label them without further requests.
 type TableRows struct {
 	Artifacts []*model.Summary          `json:"artifacts"`
 	Related   map[string]*model.Summary `json:"related"`
@@ -554,12 +554,12 @@ func (f *Foundation) Details(ctx context.Context, guids, columns []string) (*Tab
 		}
 	}
 	out := &TableRows{Artifacts: rows, Related: map[string]*model.Summary{}, TypeNames: map[string]map[string]string{}}
-	// Two rounds: endpoints, subjects and parent comments, then the endpoints of link subjects.
+	// Two rounds: endpoints, subjects, parent comments and bases, then the endpoints of link subjects.
 	pending := rows
 	for round := 0; round < 2 && len(pending) > 0; round++ {
 		var want []string
 		for _, s := range pending {
-			for _, g := range []string{s.Source, s.Target, s.Subject, s.Parent} {
+			for _, g := range []string{s.Source, s.Target, s.Subject, s.Parent, s.Base} {
 				if g != "" && out.Related[g] == nil {
 					want = append(want, g)
 				}

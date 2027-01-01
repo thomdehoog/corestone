@@ -14,8 +14,8 @@ func TestTableQueryOrder(t *testing.T) {
 	p, repo := testDB(t)
 	ctx := context.Background()
 	e1, e2, e3, e4, e5, e6 := model.NewGUID(), model.NewGUID(), model.NewGUID(), model.NewGUID(), model.NewGUID(), model.NewGUID()
-	l1, l2, c1, c2 := model.NewGUID(), model.NewGUID(), model.NewGUID(), model.NewGUID()
-	name := map[string]string{e1: "e1", e2: "e2", e3: "e3", e4: "e4", e5: "e5", e6: "e6", l1: "l1", l2: "l2", c1: "c1", c2: "c2"}
+	l1, l2, c1, c2, c3 := model.NewGUID(), model.NewGUID(), model.NewGUID(), model.NewGUID(), model.NewGUID()
+	name := map[string]string{e1: "e1", e2: "e2", e3: "e3", e4: "e4", e5: "e5", e6: "e6", l1: "l1", l2: "l2", c1: "c1", c2: "c2", c3: "c3"}
 	entry := func(dir, guid, typ, title, hid, extra string) gitx.Op {
 		return gitx.Op{Path: dir + "/" + guid + "/.corestone.json", Content: entryJSON(guid, typ, title, hid, extra)}
 	}
@@ -42,7 +42,8 @@ func TestTableQueryOrder(t *testing.T) {
 		gitx.Op{Path: "specs/.corestone/links/" + l1 + ".json", Content: []byte(fmt.Sprintf(`{"guid":%q,"kind":"link","type":"refines","source":%q,"target":%q}`, l1, e2, e1))},
 		gitx.Op{Path: "specs/.corestone/links/" + l2 + ".json", Content: []byte(fmt.Sprintf(`{"guid":%q,"kind":"link","type":"refines","source":%q,"target":%q}`, l2, e1, e2))},
 		gitx.Op{Path: "specs/.corestone/comments/" + c1 + ".json", Content: []byte(fmt.Sprintf(`{"guid":%q,"kind":"comment","type":"comment","subject":%q,"text":"x","author":"a"}`, c1, l1))},
-		gitx.Op{Path: "specs/.corestone/comments/" + c2 + ".json", Content: []byte(fmt.Sprintf(`{"guid":%q,"kind":"comment","type":"comment","subject":%q,"text":"y","author":"b"}`, c2, e3))})
+		gitx.Op{Path: "specs/.corestone/comments/" + c2 + ".json", Content: []byte(fmt.Sprintf(`{"guid":%q,"kind":"comment","type":"comment","subject":%q,"text":"y","author":"b"}`, c2, e3))},
+		gitx.Op{Path: "specs/.corestone/comments/" + c3 + ".json", Content: []byte(fmt.Sprintf(`{"guid":%q,"kind":"comment","type":"comment","subject":%q,"parent":%q,"text":"z","author":"c"}`, c3, l1, c1))})
 	if err := p.Sync(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -93,9 +94,21 @@ func TestTableQueryOrder(t *testing.T) {
 	check("link endpoints", Query{Kinds: []model.Kind{model.KindLink}, Subtree: true}, []string{asc("$source")}, "l1 l2")
 	check("link endpoints desc", Query{Kinds: []model.Kind{model.KindLink}, Subtree: true}, []string{desc("$target")}, "l1 l2")
 	comments := Query{Kinds: []model.Kind{model.KindComment}, Subtree: true}
-	check("comment subject label", comments, []string{asc("$subject")}, "c1 c2")
-	check("comment subject kind", comments, []string{asc("$kind")}, "c2 c1")
-	check("comment author", comments, []string{desc("$author")}, "c2 c1")
+	check("comment subject label", comments, []string{asc("$subject"), asc("$author")}, "c1 c3 c2")
+	check("comment parent, replies first", comments, []string{asc("$parent"), asc("$author")}, "c3 c1 c2")
+	check("comment author", comments, []string{desc("$author")}, "c3 c2 c1")
+	check("kind", Query{Folder: "specs", Subtree: true, Kinds: []model.Kind{model.KindComment, model.KindLink}}, []string{desc("$kind"), asc("$source"), asc("$author")}, "l1 l2 c1 c2 c3")
+	check("links counted", entries, []string{desc("$link_count"), hid}, "e2 e1 e5 e3 e4")
+	check("comments counted", entries, []string{desc("$comment_count"), hid}, "e3 e2 e5 e1 e4")
+	check("comments of links counted", Query{Kinds: []model.Kind{model.KindLink}, Subtree: true}, []string{desc("$comment_count")}, "l1 l2")
+	check("replies counted, unanswered first", comments, []string{asc("$reply_count"), asc("$author")}, "c2 c3 c1")
+	// parent: the comment a reply answers; ~parent reads it the other way round
+	for q, want := range map[string]string{
+		"kind:comment AND parent:NULL": "c1 c2", "NOT parent:NULL": "c3", "parent:" + c1: "c3", "parent:" + strings.ToUpper(c1): "c3",
+		"~parent:" + c3: "c1", "kind:comment AND ~parent:NULL": "c2 c3", "NOT ~parent:NULL": "c1", "parent:" + c2: "",
+	} {
+		check(q, Query{Lang: q, Subtree: true}, []string{asc("$author")}, want)
+	}
 
 	res, err := p.QueryIDs(ctx, entries, []string{hid}, 2)
 	if err != nil || res.Total != 5 || len(res.IDs) != 2 || !res.Truncated {

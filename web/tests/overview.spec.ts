@@ -166,6 +166,28 @@ test("scrolling past the first rows settles instead of running away", async ({ p
   expect(new Set(calls.details.flat()).size).toBeLessThan(300);
 });
 
+test("a column keeps the widest value it has shown while scrolling", async ({ page }) => {
+  // only the visible rows are rendered: without this a wide value far down would widen its
+  // column while it is in view and let every column after it jump back when it leaves
+  const rows = Array.from({ length: 500 }, (_, i) => row(`row-${String(i).padStart(3, "0")}`, { effort: i, text: i === 250 ? "a value much wider than all the others in this column" : "x" }));
+  await mount(page, rows);
+  const body = page.locator(".ctable-body");
+  const box = async (col: string) => (await page.locator(`th[data-col="${col}"]`).boundingBox())!;
+  await expect(page.locator('tr[data-guid="row-000"]:not(.placeholder)')).toHaveCount(1);
+  const narrow = (await box("text")).width;
+  await body.evaluate((el) => { el.scrollTop = el.scrollHeight / 2; });
+  await expect(page.locator('tr[data-guid="row-250"]:not(.placeholder)')).toHaveCount(1);
+  await expect.poll(async () => (await box("text")).width).toBeGreaterThan(narrow + 100);
+  const wide = await box("text"), after = await box("$folder");
+  // back at the top the wide value is no longer rendered; the columns stay where they are
+  await body.evaluate((el) => { el.scrollTop = 0; });
+  await expect(page.locator('tr[data-guid="row-000"]:not(.placeholder)')).toHaveCount(1);
+  await expect(page.locator('tr[data-guid="row-250"]')).toHaveCount(0);
+  await page.waitForTimeout(200);
+  expect(Math.abs((await box("text")).width - wide.width)).toBeLessThan(1);
+  expect(Math.abs((await box("$folder")).x - after.x)).toBeLessThan(1);
+});
+
 for (const folder of ["", "overview-scope"]) {
   test(`Links columns show From Role To and fields with independent navigation in ${folder || "root"}`, async ({ page }) => {
     const source = { ...row("11111111-1111-4111-8111-111111111111", {}), hid: "CMP-1", folder: "source-folder" };

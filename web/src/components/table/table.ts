@@ -90,6 +90,10 @@ export class Table extends LightElement {
   @state() private live?: Record<string, number>;
   /** The measured row height. */
   @state() private rh = 32;
+  /** Without set widths: the widest content seen per column, which the column keeps (px). */
+  @state() private seen: Record<string, number> = {};
+  private measured = new WeakSet<Element>();
+  private seenKey = "";
   private localRows: Row[] = [];
   private rows = new Map<string, Summary>();
   private ctx: TableContext = { related: {}, typeName: (s) => this.typeNames[s.folder]?.[s.type] ?? s.type };
@@ -101,6 +105,8 @@ export class Table extends LightElement {
   private source?: TableSource;
   private frame = 0;
   private filler = false;
+  /** The columns have set widths (the layout is fixed). */
+  private fixed = false;
   private unsub?: () => void;
   private observer?: ResizeObserver;
 
@@ -129,6 +135,11 @@ export class Table extends LightElement {
   override willUpdate(changed: PropertyValues<this>) {
     if (changed.has("rowHeight")) this.rh = this.rowHeight;
     if (changed.has("widths")) this.live = undefined;
+    // other columns or another search: the widths seen start over (sorting shows the same rows)
+    if (changed.has("columns") || changed.has("filter")) {
+      const key = JSON.stringify([this.columns.map((c) => c.id), this.filter]);
+      if (key !== this.seenKey) { this.seenKey = key; this.seen = {}; this.measured = new WeakSet(); }
+    }
     if (this.local) {
       if (changed.has("items") || changed.has("sort") || changed.has("columns")) {
         this.localRows = sortLocal(this.items!, this.sort, (col) => this.columns.find((c) => c.id === col)?.value);
@@ -156,6 +167,31 @@ export class Table extends LightElement {
       this.rh = h;
       this.updateRange();
     }
+    this.keepWidths();
+  }
+
+  /**
+   * Only the visible rows are rendered, and without set widths the browser sizes
+   * a column by them: scrolling would let the columns jump with every wide or
+   * narrow value coming and going. So a column keeps the widest content it has
+   * shown (as its header's minimum width); it can only grow while scrolling.
+   */
+  private keepWidths() {
+    if (this.fixed) return;
+    const cols = this.columns;
+    const range = document.createRange();
+    let seen = this.seen;
+    for (const tr of this.querySelectorAll<HTMLTableRowElement>("tbody tr:not(.placeholder)")) {
+      if (this.measured.has(tr)) continue;
+      this.measured.add(tr);
+      for (let i = 0; i < cols.length && i < tr.cells.length; i++) {
+        range.selectNodeContents(tr.cells[i]);
+        // content, the cell's padding, and a cell is at most 420px wide (styles.css)
+        const w = Math.min(420, Math.ceil(range.getBoundingClientRect().width) + 21);
+        if (w > (seen[cols[i].id] ?? 0)) seen = { ...seen, [cols[i].id]: w };
+      }
+    }
+    if (seen !== this.seen) this.seen = seen;
   }
 
   private get body() { return this.querySelector<HTMLElement>(".ctable-body"); }
@@ -325,7 +361,7 @@ export class Table extends LightElement {
     const { start, end } = local ? { start: 0, end: n } : this.range;
     const widths = this.live ?? this.widths;
     const width = (c: TableColumn<Row>) => widths[c.id] ?? c.width;
-    const fixed = cols.some((c) => width(c) !== undefined);
+    const fixed = this.fixed = cols.some((c) => width(c) !== undefined);
     // With every width set a filler column takes the rest of the line.
     this.filler = fixed && cols.every((c) => width(c) !== undefined);
     const min = fixed ? cols.reduce((sum, c) => sum + (width(c) ?? 120), 0) : 0;
@@ -348,7 +384,8 @@ export class Table extends LightElement {
     const level = this.sort.findIndex((l) => l.col === c.id);
     const aria = level === 0 ? (this.sort[0].dir === "asc" ? "ascending" : "descending") : "none";
     const sortable = c.sortable !== false && (!this.local || !!c.value);
-    return html`<th data-col=${c.id} aria-sort=${aria} @contextmenu=${(e: MouseEvent) => {
+    const keep = this.fixed ? 0 : this.seen[c.id];
+    return html`<th data-col=${c.id} aria-sort=${aria} style=${keep ? `min-width:${keep}px` : nothing} @contextmenu=${(e: MouseEvent) => {
       e.preventDefault();
       this.dispatchEvent(new CustomEvent("header-menu", { detail: { col: c.id, x: e.clientX, y: e.clientY } }));
     }}>${sortable

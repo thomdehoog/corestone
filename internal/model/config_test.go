@@ -146,6 +146,7 @@ func TestParseConfigFiles(t *testing.T) {
 		`{"types":[{"id":"a","type":"b"}]}`,              // "id", not "type"
 		`{"types":[{"id":"a","fields":["x","x"]}]}`,      // field listed twice
 		`{"types":[{"id":"a","fields":["a.b"]}]}`,        // invalid field id
+		`{"types":[{"id":"a","fields":["parent"]}]}`,     // a name of the query language
 		`{"types":[{"id":""}]}`,                          // missing id
 		`{"types":[{"id":"a","reverseName":"a of"}]}`,    // reverse names are for link types
 		`{"inheritance":"maybe","types":[]}`,             // bad switch
@@ -154,6 +155,18 @@ func TestParseConfigFiles(t *testing.T) {
 	} {
 		if _, err := ParseTypesFile([]byte(bad), KindEntry); err == nil {
 			t.Errorf("accepted %s", bad)
+		}
+	}
+	// the names of the query language cannot be field ids: built-in fields, names kept free, words of the grammar
+	for _, id := range []string{"kind", "title", "modified_by", "parent", "base", "has_link", "link_count", "reply_count", "base_of", "text", "id", "NULL"} {
+		_, err := ParseFieldsFile([]byte(`{"fields":[{"id":"` + id + `","type":"text"}]}`))
+		if err == nil || !strings.Contains(err.Error(), "reserved name of the query language") {
+			t.Errorf("field id %q: %v", id, err)
+		}
+	}
+	for _, id := range []string{"null", "parents", "modifiedBy", "status", "description"} { // only the exact names are reserved
+		if _, err := ParseFieldsFile([]byte(`{"fields":[{"id":"` + id + `","type":"text"}]}`)); err != nil {
+			t.Errorf("field id %q: %v", id, err)
 		}
 	}
 	if _, err := ParseFieldsFile([]byte(`{"fields":[{"id":"p","type":"enum","enum":"priority"}]}`)); err != nil {

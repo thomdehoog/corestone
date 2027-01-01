@@ -186,8 +186,8 @@ func ParseTypesFile(data []byte, kind Kind) (*TypesFile, error) {
 		}
 		used := map[string]bool{}
 		for _, r := range refs {
-			if !validFieldID(r.ID) {
-				return nil, Invalid("type %q: field id %q is invalid", id, r.ID)
+			if problem := fieldIDProblem(r.ID); problem != "" {
+				return nil, Invalid("type %q: %s", id, problem)
 			}
 			if used[r.ID] {
 				return nil, Invalid("type %q lists field %q twice", id, r.ID)
@@ -299,6 +299,9 @@ func ParseFieldsFile(data []byte) ([]Field, error) {
 	for i := range raw.Fields {
 		if err := raw.Fields[i].ValidateDefinition(); err != nil {
 			return nil, err
+		}
+		if ReservedFieldID(raw.Fields[i].ID) {
+			return nil, Invalid("%s", fieldIDProblem(raw.Fields[i].ID))
 		}
 		if seen[raw.Fields[i].ID] {
 			return nil, Invalid("duplicate field id %q", raw.Fields[i].ID)

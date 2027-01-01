@@ -377,7 +377,7 @@ func (c *compiler) term(n *query.Node, a string) []any {
 		return text(a + ".guid")
 	case "author":
 		return text("COALESCE(NULLIF(" + a + ".author, ''), " + a + ".created_author)")
-	case "modifiedBy":
+	case "modified_by":
 		return text(a + ".modified_author")
 	case "title":
 		if n.Null || cmp != "" {

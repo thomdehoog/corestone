@@ -11,7 +11,7 @@ import type { QueryField } from "./components/query-model";
 import { fieldValue } from "./components/table/sorting";
 import { hasSource, knownOptions, withMissing } from "./components/options";
 import { services } from "./services";
-import { kindIcon, kindLabel, workflowStates } from "./components/artifact";
+import { workflowStates } from "./components/artifact";
 import type { TableColumn, TableContext } from "./components/table/table";
 import { folderColumn, hidColumn, titleColumn, typeColumn } from "./components/table/columns";
 import { TableViews } from "./components/table/views";
@@ -142,15 +142,11 @@ export class Overview extends LightElement {
   private typeName(row: Pick<Summary, "folder" | "type">, ctx: TableContext) { return this.schemaOf(row)?.displayName ?? ctx.typeName(row); }
 
   /** What a comment is about: the subject's kind, or a reply to another comment. */
-  private commentKind(row: Summary, ctx: TableContext): { kind: Kind | null; title: string } {
-    if (row.parent) {
-      const author = ctx.related[row.parent]?.author;
-      return { kind: "comment", title: author ? `Reply to ${author}'s comment` : "Reply to a comment" };
-    }
-    const subject = row.subject ? ctx.related[row.subject] : undefined;
-    if (!subject) return { kind: null, title: "Subject no longer exists" };
-    const article = subject.kind === "entry" ? "an" : "a";
-    return { kind: subject.kind, title: `Comment on ${article} ${kindLabel[subject.kind].toLowerCase()}` };
+  /** The comment a reply answers, as its author and excerpt; empty for a top-level comment. */
+  private parentLabel(row: Summary, ctx: TableContext): string {
+    if (!row.parent) return "";
+    const parent = ctx.related[row.parent];
+    return [parent?.author, parent?.excerpt].filter(Boolean).join(": ") || "a comment";
   }
 
   private endpointLabel(guid: string | undefined, ctx: TableContext): string {
@@ -184,19 +180,19 @@ export class Overview extends LightElement {
     const comments = this.s.route.kind === "comment";
     const created: Column = { id: "$created", name: "Created", cls: "muted", title: (row) => fmtTime(row.createdAt), render: (row) => relTime(row.createdAt) };
     const author: Column = { id: "$author", name: "Author", render: (row) => row.author || "\u2014" };
-    const modifiedBy: Column = { id: "$modifiedBy", name: "Updated by", render: (row) => row.modifiedBy || "\u2014" };
+    const modified: Column = { id: "$modified", name: "Modified", cls: "muted", title: (row) => fmtTime(row.modifiedAt), render: (row) => relTime(row.modifiedAt) };
+    const modifiedBy: Column = { id: "$modified_by", name: "Modified by", render: (row) => row.modifiedBy || "\u2014" };
     return [
       ...(links ? [
         { id: "$source", name: "From", render: (row, ctx) => this.endpoint(row.source, ctx) },
-        { id: "$role", name: "Role", render: type },
+        { id: "$type", name: "Role", render: type },
         { id: "$target", name: "To", render: (row, ctx) => this.endpoint(row.target, ctx) },
       ] satisfies Column[] : comments ? [
         { id: "$type", name: "Type", cls: "kind-cell", title: type,
           render: (row) => html`<corestone-type-icon .kind=${row.kind} .type=${row.type} .folder=${row.folder} .schema=${this.schemaOf(row) ?? null}></corestone-type-icon>` },
-        { id: "$kind", name: "Kind", cls: "kind-cell",
-          render: (row, ctx) => { const { kind, title } = this.commentKind(row, ctx); return kind ? kindIcon(kind, title) : html`<span class="muted" title=${title}>?</span>`; } },
         { id: "$subject", name: "On", title: (row, ctx) => this.subjectLabel(row, ctx), render: (row, ctx) => this.subject(row, ctx) },
         { id: "$excerpt", name: "Comment", title: (row) => row.excerpt ?? "", render: (row) => row.excerpt ?? "" },
+        { id: "$parent", name: "Reply to", cls: "muted", title: (row, ctx) => this.parentLabel(row, ctx), render: (row, ctx) => this.parentLabel(row, ctx) },
         author,
       ] satisfies Column[] : [
         hidColumn(),
@@ -216,16 +212,18 @@ export class Overview extends LightElement {
       ...(links ? [
         author,
         created,
-        { id: "$modified", name: "Updated", cls: "muted", title: (row) => fmtTime(row.modifiedAt), render: (row) => relTime(row.modifiedAt) },
+        modified,
         { ...modifiedBy, hidden: true },
       ] satisfies Column[] : comments ? [
         created,
+        { ...modified, hidden: true },
+        { ...modifiedBy, hidden: true },
         { id: "$details", name: "", sortable: false, render: (row) => html`<button class="btn sm" data-test="comment-details"
           title="Open this comment on its own" @click=${(e: MouseEvent) => { e.stopPropagation(); navigate({ guid: row.guid, folder: this.s.route.folder, tab: "" }); }}>Details</button>` },
       ] satisfies Column[] : [
         folderColumn(),
         { id: "$social", name: "Social", cls: "social", title: () => "links · comments", render: (row) => `⇄ ${row.links} · ✎ ${row.comments}` },
-        { id: "$modified", name: "Modified", cls: "muted", title: (row) => fmtTime(row.modifiedAt), render: (row) => relTime(row.modifiedAt) },
+        modified,
         { ...author, hidden: true },
         { ...created, hidden: true },
         { ...modifiedBy, hidden: true },

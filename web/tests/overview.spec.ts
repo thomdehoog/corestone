@@ -179,7 +179,7 @@ for (const folder of ["", "overview-scope"]) {
     await mount(page, [link], [linkSchema], { [source.guid]: source, [target.guid]: target }, folder);
     await page.locator("[data-test=kind]").click();
     await page.getByRole("menuitemcheckbox", { name: "Links", exact: true }).click();
-    await expect(page.locator("thead th .th-sort")).toHaveText(["From", "Role", "To", "Note", "Priority", "Author", "Created", "Updated"]);
+    await expect(page.locator("thead th .th-sort")).toHaveText(["From", "Role", "To", "Note", "Priority", "Author", "Created", "Modified"]);
     const cells = page.locator(`tr[data-guid="${link.guid}"] td`);
     // endpoint cells start with the type icon (here the kind's own icon); the link carries the label
     await expect(cells.nth(0).getByRole("link")).toHaveText("CMP-1");

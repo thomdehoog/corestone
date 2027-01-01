@@ -8,6 +8,7 @@ import { customElement, property, state } from "lit/decorators.js";
 import type { EnumOption, Kind, QueryWarning, Schema } from "./types";
 import { markIcon } from "./icons";
 import { hidLabel, kindLabel } from "./artifact";
+import { BUILTINS, FIELDS, builtinsOf } from "./builtins";
 import "./enum-control";
 import { COMPARES, JOINS, clauseLabel, combine, kindOf, toText, type Clause, type Compare, type Input, type Join, type QueryField, type QuerySource, type Value } from "./query-model";
 
@@ -27,29 +28,27 @@ export function queryFields(schemas: Schema[], folder: string, type: string, sou
   const general = (id: string, name: string, input: Input, more: Partial<QueryField> = {}): QueryField => ({ id, name, input, group: "General", ...more });
   const kinds: Kind[] = kind === "link" || kind === "comment" ? [kind] : ["entry", "document"];
   const own = schemas.filter((s) => kinds.includes(s.kind));
-  const typeField = (name: string) => type ? [] : [general("type", name, "enum", { options: own.map((s) => ({ value: s.type, label: s.displayName ?? s.type })) })];
-  const dates = [general("created", "Created", "date"), general("modified", "Modified", "date"), general("author", "Author", "text"), general("modified_by", "Modified by", "text")];
+  const types = own.map((s) => ({ value: s.type, label: s.displayName ?? s.type }));
   // the artifact at an end: of any kind (a comment may be on a link, a reply on a comment), asked
   // for with the fields of entries and documents, without a picker
   // fields follow the kind asked for there; an end of a link there opens one level deeper
   const end = (id: string, name: string) => general(id, name, "query", { fields: (k) => [
-    general("kind", "Kind", "enum", { options: (["entry", "document", "link", "comment"] as Kind[]).map((k) => ({ value: k, label: kindLabel[k] })) }),
+    general("kind", BUILTINS.kind.label, "enum", { options: (["entry", "document", "link", "comment"] as Kind[]).map((k) => ({ value: k, label: kindLabel[k] })) }),
     ...queryFields(schemas, folder, "", source, k).filter((f) => f.input !== "artifact"),
   ] });
-  let out: QueryField[];
-  if (kind === "link") {
-    out = [end("source", "From"), ...typeField("Role"), end("target", "To"), ...dates];
-  } else if (kind === "comment") {
-    out = [end("subject", "On"), general("", "Text", "text"), general("parent", "Reply to", "empty"), general("~parent", "Replies", "empty"), ...(own.length > 1 ? typeField("Type") : []), ...dates];
-  } else {
-    out = [
-      general("", "Text", "text"), ...typeField("Type"),
-      general("title", "Title", "text"), general("hid", "ID", "text"), general("folder", "Folder", "text"),
-      ...dates, general("finished", "Finished", "bool"),
-      general("base", "Based on", "artifact", { picker: { title: "Based on: choose the base", kinds: ["entry"], query: "NOT ~base:NULL", why: "Only entries that another entry is based on" } }),
-      general("~base", "Base of", "artifact", { picker: { title: "Base of: choose an entry that has a base", kinds: ["entry"], query: "NOT base:NULL", why: "Only entries that have a base" } }),
-    ];
-  }
+  // the built-in names of the kind that can be asked for (one list with the table columns, builtins.ts)
+  const out: QueryField[] = builtinsOf(kind).flatMap((def): QueryField[] => {
+    if (def === FIELDS || !def.input) return [];
+    const id = def.query ?? def.name;
+    switch (def.name) {
+      case "kind": return []; // a table shows one kind (or entries and documents); asked for at an end only
+      case "type": return type || (kind === "comment" && own.length < 2) ? [] : [general(id, def.label, "enum", { options: types })];
+      case "source": case "target": case "subject": return [end(id, def.label)];
+      case "base": return [general(id, def.label, "artifact", { picker: { title: "Based on: choose the base", kinds: ["entry"], query: "NOT ~base:NULL", why: "Only entries that another entry is based on" } })];
+      case "base_of": return [general(id, def.label, "artifact", { picker: { title: "Base of: choose an entry that has a base", kinds: ["entry"], query: "NOT base:NULL", why: "Only entries that have a base" } })];
+      default: return [general(id, def.label, def.input)];
+    }
+  });
   const taken = new Set(out.map((f) => f.id).concat("type", "kind", "guid", "valid", "source", "target", "subject"));
   for (const s of own) {
     if (type && s.type !== type) continue;

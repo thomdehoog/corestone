@@ -20,7 +20,7 @@ export class ColumnsDialog extends LightElement {
   @property({ attribute: false }) columns: TableColumn[] = [];
 
   /** The columns in their order, each shown or not. */
-  @state() private cols: { id: string; name: string; on: boolean; sortable: boolean }[] = [];
+  @state() private cols: { id: string; name: string; group: string; on: boolean; sortable: boolean }[] = [];
   @state() private sort: SortLevel[] = [];
   /** The saved view the settings belong to ("": none). */
   @state() private view = "";
@@ -48,7 +48,7 @@ export class ColumnsDialog extends LightElement {
   /** Fills the dialog from a layout. */
   private take(l: TableLayout) {
     this.base = l;
-    this.cols = ordered(this.columns, l).map((c) => ({ id: c.id, name: c.name || c.id, on: shown(c, l), sortable: c.sortable !== false }));
+    this.cols = ordered(this.columns, l).map((c) => ({ id: c.id, name: c.name || c.id, group: c.group ?? "", on: shown(c, l), sortable: c.sortable !== false }));
     this.sort = l.sort.filter((s) => this.columns.some((c) => c.id === s.col)).slice(0, LEVELS);
   }
 
@@ -99,6 +99,8 @@ export class ColumnsDialog extends LightElement {
   override render() {
     const none = !this.cols.some((c) => c.on);
     const sortable = this.cols.filter((c) => c.sortable);
+    // the sort levels offer the columns by their group, in the order the groups first appear
+    const groups = [...new Set(sortable.map((c) => c.group))];
     const views = this.views.views;
     const level = (i: number) => {
       const s = this.sort[i];
@@ -108,7 +110,10 @@ export class ColumnsDialog extends LightElement {
         <select aria-label="Sort level ${i + 1}" .value=${s?.col ?? ""} @change=${(e: Event) => {
           const col = (e.target as HTMLSelectElement).value;
           this.setLevel(i, col ? { col, dir: s?.dir ?? "asc" } : null);
-        }}><option value="">—</option>${sortable.map((c) => html`<option value=${c.id} ?selected=${s?.col === c.id}>${c.name}</option>`)}</select>
+        }}><option value="">—</option>${groups.map((g) => {
+          const options = sortable.filter((c) => c.group === g).map((c) => html`<option value=${c.id} ?selected=${s?.col === c.id}>${c.name}</option>`);
+          return g ? html`<optgroup label=${g}>${options}</optgroup>` : options;
+        })}</select>
         <select aria-label="Direction ${i + 1}" ?disabled=${!s} .value=${s?.dir ?? "asc"}
           @change=${(e: Event) => s && this.setLevel(i, { col: s.col, dir: (e.target as HTMLSelectElement).value as "asc" | "desc" })}>
           <option value="asc" ?selected=${s?.dir !== "desc"}>ascending</option><option value="desc" ?selected=${s?.dir === "desc"}>descending</option></select></div>`;
@@ -141,7 +146,7 @@ export class ColumnsDialog extends LightElement {
                   const to = i + (e.key === "ArrowUp" ? -1 : 1);
                   this.move(i, to);
                   void this.updateComplete.then(() => this.querySelectorAll<HTMLInputElement>(".cd-cols input")[to]?.focus());
-                }}> ${c.name}</label></li>`)}</ul>
+                }}> ${c.name}</label>${c.group ? html`<span class="cd-group muted small" data-test="cd-group">${c.group}</span>` : nothing}</li>`)}</ul>
           </section>
           <section><h3 class="small muted">Sorting</h3>
             ${Array.from({ length: LEVELS }, (_, i) => level(i))}

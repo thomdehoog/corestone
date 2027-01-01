@@ -4,7 +4,8 @@ import { customElement, property, state } from "lit/decorators.js";
 import { live } from "lit/directives/live.js";
 import type { Kind, PickOptions, Schema, Summary, TableFilter } from "./types";
 import type { Table, TableColumn } from "./table/table";
-import { folderColumn, hidColumn, titleColumn, typeColumn } from "./table/columns";
+import { builtinColumns } from "./table/columns";
+import { fieldGroup } from "./builtins";
 import { TableViews } from "./table/views";
 import { fieldValue } from "./table/sorting";
 import "./table/columns-dialog";
@@ -67,11 +68,12 @@ function pickerColumns(taken?: { guids: Set<string>; note: string }, chosen?: ()
       // box always shows the chosen state, whatever the browser did to it)
       render: (r: Summary) => html`<input type="checkbox" tabindex="-1" aria-label="Choose ${r.hid || r.title}" .checked=${live(chosen().has(r.guid))}
         ?disabled=${!!taken?.guids.has(r.guid)} />` } satisfies TableColumn] : []),
-    hidColumn({ width: 110 }),
-    titleColumn(),
-    typeColumn({ width: 110, cls: "muted small" }),
-    // a row that cannot be picked says why in place of its folder
-    folderColumn({ width: 150, cls: "muted small", render: (r) => taken?.guids.has(r.guid) ? taken.note : r.folder || "/" }),
+    // the built-in columns of entries and documents (one list with the query builder); a row
+    // that cannot be picked says why in place of its folder
+    ...Object.values(builtinColumns("", ["hid", "title", "type", "folder"], {
+      hid: { width: 110 }, type: { width: 110, cls: "muted small" },
+      folder: { width: 150, cls: "muted small", render: (r) => taken?.guids.has(r.guid) ? taken.note : r.folder || "/" },
+    })).flat(),
   ];
 }
 
@@ -112,7 +114,7 @@ export class Picker extends LightElement {
     for (const s of this.schemas) for (const f of s.fields ?? []) if (!fields.has(f.id)) fields.set(f.id, f.name || f.id);
     return [
       ...this.columns.filter((c) => c.id !== "$check"),
-      ...[...fields].map(([id, name]): TableColumn => ({ id, name, hidden: true, cls: "small", render: (r) => String(fieldValue(r, id) ?? "") })),
+      ...[...fields].map(([id, name]): TableColumn => ({ id, name, group: fieldGroup(id, this.schemas, ["entry", "document"].every((k) => (this.options.kinds ?? DEFAULT_KINDS).includes(k as Kind))), hidden: true, cls: "small", render: (r) => String(fieldValue(r, id) ?? "") })),
     ];
   }
 

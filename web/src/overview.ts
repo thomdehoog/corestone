@@ -1,5 +1,5 @@
 import { html, nothing } from "lit";
-import { DropMenu, errorText, fmtTime, LightElement, type MenuEntry, relTime } from "@corestone/ui";
+import { DropMenu, errorText, LightElement, type MenuEntry } from "@corestone/ui";
 import { customElement, state } from "lit/decorators.js";
 import { api } from "./api";
 import { navigate, showKind } from "./router";
@@ -13,7 +13,8 @@ import { hasSource, knownOptions, withMissing } from "./components/options";
 import { services } from "./services";
 import { workflowStates } from "./components/artifact";
 import type { TableColumn, TableContext } from "./components/table/table";
-import { folderColumn, hidColumn, titleColumn, typeColumn } from "./components/table/columns";
+import { builtinColumns, titleColumn } from "./components/table/columns";
+import { fieldGroup } from "./components/builtins";
 import { TableViews } from "./components/table/views";
 import "./components/table/columns-dialog";
 import "./components/table/table";
@@ -28,6 +29,13 @@ import { StoreController } from "./store-controller";
 // come from the schemas of the rows seen so far.
 
 type Column = TableColumn<Summary>;
+
+/** The built-in columns each kind's table shows unless its view says otherwise; the others are offered, hidden. */
+const SHOWN: Record<"" | "link" | "comment", string[]> = {
+  "": ["hid", "title", "type", "state", "folder", "link_count", "comment_count", "modified"],
+  link: ["source", "type", "target", "author", "created", "modified"],
+  comment: ["type", "subject", "excerpt", "reply_count", "parent", "author", "created"],
+};
 
 const schemaKey = (row: Pick<Summary, "folder" | "type">) => JSON.stringify([row.folder, row.type]);
 
@@ -141,21 +149,6 @@ export class Overview extends LightElement {
 
   private typeName(row: Pick<Summary, "folder" | "type">, ctx: TableContext) { return this.schemaOf(row)?.displayName ?? ctx.typeName(row); }
 
-  /** What a comment is about: the subject's kind, or a reply to another comment. */
-  /** The base of an overlay as "HID - title"; its GUID when it is not known. */
-  private baseLabel(row: Summary, ctx: TableContext): string {
-    if (!row.base) return "";
-    const b = ctx.related[row.base];
-    return [b?.hid, b?.title].filter(Boolean).join(" - ") || row.base;
-  }
-
-  /** The comment a reply answers, as its author and excerpt; empty for a top-level comment. */
-  private parentLabel(row: Summary, ctx: TableContext): string {
-    if (!row.parent) return "";
-    const parent = ctx.related[row.parent];
-    return [parent?.author, parent?.excerpt].filter(Boolean).join(": ") || "a comment";
-  }
-
   private endpointLabel(guid: string | undefined, ctx: TableContext): string {
     return guid ? ctx.related[guid]?.hid || guid : "";
   }
@@ -180,40 +173,23 @@ export class Overview extends LightElement {
     return html`<corestone-ref icon .artifact=${s} guid=${guid} .text=${this.endpointLabel(guid, ctx)} @click=${this.quiet}></corestone-ref>`;
   }
 
-  /** Link and comment rows show what they connect instead of generic artifact identity. */
+  /** The built-in columns of the kind shown (one list with the query builder, builtins.ts), the fields between them. */
   private columns(): Column[] {
     const type = (row: Summary, ctx: TableContext) => this.typeName(row, ctx);
-    const links = this.s.route.kind === "link";
-    const comments = this.s.route.kind === "comment";
-    const created: Column = { id: "$created", name: "Created", cls: "muted", title: (row) => fmtTime(row.createdAt), render: (row) => relTime(row.createdAt) };
-    const author: Column = { id: "$author", name: "Author", render: (row) => row.author || "\u2014" };
-    const modified: Column = { id: "$modified", name: "Modified", cls: "muted", title: (row) => fmtTime(row.modifiedAt), render: (row) => relTime(row.modifiedAt) };
-    const modifiedBy: Column = { id: "$modified_by", name: "Modified by", render: (row) => row.modifiedBy || "\u2014" };
-    const linkCount: Column = { id: "$link_count", name: "Links", cls: "social link-count", title: (row) => `${row.links} ${row.links === 1 ? "link" : "links"}`, render: (row) => `⇄ ${row.links}` };
-    const commentCount: Column = { id: "$comment_count", name: "Comments", cls: "social comment-count", title: (row) => `${row.comments} ${row.comments === 1 ? "comment" : "comments"}`, render: (row) => `✎ ${row.comments}` };
-    const base: Column = { id: "$base", name: "Based on", title: (row, ctx) => this.baseLabel(row, ctx),
-      render: (row, ctx) => row.base ? html`<corestone-ref icon .artifact=${ctx.related[row.base]} guid=${row.base} .text=${this.baseLabel(row, ctx)} @click=${this.quiet}></corestone-ref>` : "" };
-    const baseOf: Column = { id: "$base_of", name: "Base of", cls: "muted", title: (row) => row.baseOf ? "Other entries are based on this one" : "", render: (row) => row.baseOf ? "Yes" : "No" };
+    const kind = this.s.route.kind === "link" || this.s.route.kind === "comment" ? this.s.route.kind : "";
+    // (documents alone are offered nothing that only an entry has)
+    const { before, after } = builtinColumns(this.s.route.kind === "document" ? "document" : kind, SHOWN[kind], {
+      title: titleColumn((row) => this.schemaOf(row) ?? null),
+      // a comment's type is its icon, the comment itself stands beside it
+      type: kind === "comment" ? { cls: "kind-cell", title: type,
+        render: (row) => html`<corestone-type-icon .kind=${row.kind} .type=${row.type} .folder=${row.folder} .schema=${this.schemaOf(row) ?? null}></corestone-type-icon>` } : { render: type },
+      state: { render: (row) => html`${this.statesOf(row).map(([w, st]) => html`<span class="pill state" data-field=${w.id} title=${w.name}>${st}</span> `)}` },
+      source: { render: (row, ctx) => this.endpoint(row.source, ctx) },
+      target: { render: (row, ctx) => this.endpoint(row.target, ctx) },
+      subject: { title: (row, ctx) => this.subjectLabel(row, ctx), render: (row, ctx) => this.subject(row, ctx) },
+    });
     return [
-      ...(links ? [
-        { id: "$source", name: "From", render: (row, ctx) => this.endpoint(row.source, ctx) },
-        { id: "$type", name: "Role", render: type },
-        { id: "$target", name: "To", render: (row, ctx) => this.endpoint(row.target, ctx) },
-      ] satisfies Column[] : comments ? [
-        { id: "$type", name: "Type", cls: "kind-cell", title: type,
-          render: (row) => html`<corestone-type-icon .kind=${row.kind} .type=${row.type} .folder=${row.folder} .schema=${this.schemaOf(row) ?? null}></corestone-type-icon>` },
-        { id: "$subject", name: "On", title: (row, ctx) => this.subjectLabel(row, ctx), render: (row, ctx) => this.subject(row, ctx) },
-        { id: "$excerpt", name: "Comment", title: (row) => row.excerpt ?? "", render: (row) => row.excerpt ?? "" },
-        { id: "$reply_count", name: "Replies", cls: "social reply-count", title: (row) => row.replies ? `${row.replies} ${row.replies === 1 ? "reply" : "replies"}` : "Not answered", render: (row) => `↩ ${row.replies ?? 0}` },
-        { id: "$parent", name: "Reply to", cls: "muted", title: (row, ctx) => this.parentLabel(row, ctx), render: (row, ctx) => this.parentLabel(row, ctx) },
-        author,
-      ] satisfies Column[] : [
-        hidColumn(),
-        titleColumn((row) => this.schemaOf(row) ?? null),
-        typeColumn({ render: type }),
-        { id: "$state", name: "State",
-          render: (row) => html`${this.statesOf(row).map(([w, st]) => html`<span class="pill state" data-field=${w.id} title=${w.name}>${st}</span> `)}` },
-      ] satisfies Column[]),
+      ...before,
       ...this.fieldColumns().map((c): Column => ({ ...c,
         render: (row) => {
           const field = this.schemaOf(row)?.fields?.find((f) => f.id === c.id);
@@ -222,36 +198,18 @@ export class Overview extends LightElement {
           return field?.type === "enum" ? html`<corestone-enum .options=${options} .value=${row.fields?.[c.id]}
             .folder=${row.folder} .readonly=${true}></corestone-enum>` : String(value ?? "");
         } })),
-      ...(links ? [
-        author,
-        created,
-        modified,
-        { ...modifiedBy, hidden: true },
-        { ...commentCount, hidden: true },
-      ] satisfies Column[] : comments ? [
-        created,
-        { ...modified, hidden: true },
-        { ...modifiedBy, hidden: true },
+      ...after,
+      ...(kind === "comment" ? [
         { id: "$details", name: "", sortable: false, render: (row) => html`<button class="btn sm" data-test="comment-details"
           title="Open this comment on its own" @click=${(e: MouseEvent) => { e.stopPropagation(); navigate({ guid: row.guid, folder: this.s.route.folder, tab: "" }); }}>Details</button>` },
-      ] satisfies Column[] : [
-        folderColumn(),
-        linkCount,
-        commentCount,
-        modified,
-        { ...author, hidden: true },
-        { ...created, hidden: true },
-        { ...modifiedBy, hidden: true },
-        { ...base, hidden: true },
-        { ...baseOf, hidden: true },
-      ] satisfies Column[]),
+      ] satisfies Column[] : []),
     ];
   }
 
   /** The columns the schemas of the loaded rows declare for the overview. */
   /** The fields of the types among the rows: the schemas' columns shown, the other fields to choose
    *  (links and comments show all their fields). */
-  private fieldColumns(): { id: string; name: string; hidden: boolean }[] {
+  private fieldColumns(): { id: string; name: string; group: string; hidden: boolean }[] {
     const schemas = Object.values(this.rowSchemas).filter((s): s is Schema => !!s);
     const all = this.s.route.kind === "link" || this.s.route.kind === "comment";
     const wanted = new Set<string>();
@@ -261,7 +219,7 @@ export class Overview extends LightElement {
     for (const s of schemas) for (const field of s.fields ?? []) if (all || field.type !== "workflow") ids.add(field.id);
     return [...ids].map((id) => {
       const f = schemas.flatMap((s) => s.fields ?? []).find((x) => x.id === id);
-      return { id, name: f?.name || id, hidden: !all && !wanted.has(id) };
+      return { id, name: f?.name || id, group: fieldGroup(id, schemas, !this.s.route.kind), hidden: !all && !wanted.has(id) };
     });
   }
 

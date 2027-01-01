@@ -97,6 +97,7 @@ func TestTableQueryOrder(t *testing.T) {
 	check("comment subject label", comments, []string{asc("$subject"), asc("$author")}, "c1 c3 c2")
 	check("comment parent, replies first", comments, []string{asc("$parent"), asc("$author")}, "c3 c1 c2")
 	check("comment author", comments, []string{desc("$author")}, "c3 c2 c1")
+	check("kind", Query{Folder: "specs", Subtree: true, Kinds: []model.Kind{model.KindComment, model.KindLink}}, []string{desc("$kind"), asc("$source"), asc("$author")}, "l1 l2 c1 c2 c3")
 	check("links counted", entries, []string{desc("$link_count"), hid}, "e2 e1 e5 e3 e4")
 	check("comments counted", entries, []string{desc("$comment_count"), hid}, "e3 e2 e5 e1 e4")
 	check("comments of links counted", Query{Kinds: []model.Kind{model.KindLink}, Subtree: true}, []string{desc("$comment_count")}, "l1 l2")

@@ -21,7 +21,7 @@ import (
 // ("title" is "$title"); any other name is a field id.
 
 // builtinSort are the built-in fields that are sorted by their column.
-var builtinSort = map[string]bool{"title": true, "hid": true, "type": true, "folder": true, "author": true, "modified_by": true, "base": true, "base_of": true, "parent": true, "link_count": true, "comment_count": true, "reply_count": true, "created": true, "modified": true}
+var builtinSort = map[string]bool{"title": true, "hid": true, "kind": true, "type": true, "folder": true, "author": true, "modified_by": true, "base": true, "base_of": true, "parent": true, "link_count": true, "comment_count": true, "reply_count": true, "created": true, "modified": true}
 
 // sortLevel resolves a written sort level to its column and direction.
 func sortLevel(level string) (col string, descending bool) {
@@ -122,6 +122,8 @@ func sortColumn(col string, arg func(any) string) ([]sortKey, []string, error) {
 		return []sortKey{{expr: "a.hid IS NULL", fixed: true}, {expr: "a.hid_prefix"}, {expr: "a.hid_num"}, {expr: "a.hid"}, {expr: "a.guid"}}, nil, nil
 	case "$title":
 		return textKeys("COALESCE(NULLIF(a.title, ''), a.kind)"), nil, nil
+	case "$kind":
+		return textKeys("a.kind"), nil, nil
 	case "$type":
 		return textKeys("COALESCE(" + confPath("a", "'label'") + " #>> '{}', a.type)"), nil, nil
 	case "$state":

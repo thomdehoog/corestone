@@ -546,6 +546,77 @@ func TestConfigAnalysis(t *testing.T) {
 	}
 }
 
+// A default folder is where new artifacts of a kind or type are saved
+// unless the user picks another: set per kind or per type, inherited, and
+// resolved against the project the artifact is created in.
+func TestDefaultFolder(t *testing.T) {
+	idx, fileProblems := NewConfigIndex(files(map[string]string{
+		"|entries/types.json":   `{"defaultFolder":"items","types":[{"id":"task"},{"id":"bug","defaultFolder":"/triage"},{"id":"note"}]}`,
+		"|documents/types.json": `{"types":[{"id":"spec","defaultFolder":"docs"},{"id":"memo"}]}`,
+		// projectA is a project: it has configuration (an icon is enough).
+		"projectA|icons/a.svg": `<svg xmlns="http://www.w3.org/2000/svg"/>`,
+		// projectB sets its own: nearer wins over the root's type setting,
+		// and its own entry for note wins within the folder.
+		"projectB|entries/types.json": `{"defaultFolder":"work","types":[{"id":"note","defaultFolder":"notes"}]}`,
+		// projectC sends its tasks where they are not available.
+		"projectC|entries/types.json":        `{"defaultFolder":"closed","types":[{"id":"story"}]}`,
+		"projectC/closed|entries/types.json": `{"inheritance":"off","types":[{"id":"story"}]}`,
+	}))
+	if len(fileProblems) > 0 {
+		t.Fatalf("file problems %+v", fileProblems)
+	}
+	for _, c := range []struct{ typ, at, want string }{
+		{"task", "", "/items"},
+		{"task", "projectA", "/projectA/items"},
+		{"task", "projectA/deep/er", "/projectA/items"}, // folders without configuration belong to the project above
+		{"task", "plain/folder", "/items"},
+		{"bug", "projectA/deep", "/triage"}, // absolute: from the repository root
+		{"spec", "projectA", "/projectA/docs"},
+		{"memo", "projectA", ""}, // no default: saved where it is created
+		{"task", "projectB/x", "/projectB/work"},
+		{"bug", "projectB", "/projectB/work"}, // the nearer kind setting wins over the root's type setting
+		{"note", "projectB", "/projectB/notes"},
+		{"note", "projectA", "/projectA/items"},
+	} {
+		s := idx.Effective(c.typ, c.at)
+		if s == nil || s.DefaultFolder != c.want {
+			t.Errorf("%s created in %q: %+v, want %q", c.typ, c.at, s, c.want)
+		}
+	}
+	if idx.Project("projectA/deep") != "projectA" || idx.Project("plain/folder") != "" {
+		t.Errorf("projects %q %q", idx.Project("projectA/deep"), idx.Project("plain/folder"))
+	}
+	var msgs []string
+	for _, p := range idx.Problems() {
+		msgs = append(msgs, p.Path+": "+p.Message)
+	}
+	// story is defined in closed as well; the inherited types are cut off there.
+	want := []string{
+		`projectC/.corestone/config/entries/types.json: default folder "closed": type "bug" is not available in projectC/closed, so creating it there would be refused`,
+		`projectC/.corestone/config/entries/types.json: default folder "closed": type "note" is not available in projectC/closed, so creating it there would be refused`,
+		`projectC/.corestone/config/entries/types.json: default folder "closed": type "task" is not available in projectC/closed, so creating it there would be refused`,
+	}
+	if strings.Join(msgs, "\n") != strings.Join(want, "\n") {
+		t.Errorf("problems:\n%s\nwant:\n%s", strings.Join(msgs, "\n"), strings.Join(want, "\n"))
+	}
+	for body, want := range map[string]string{
+		`{"defaultFolder":"","types":[]}`:            "must name a folder",
+		`{"defaultFolder":"a/../b","types":[]}`:      "defaultFolder",
+		`{"types":[{"id":"a","defaultFolder":7}]}`:   "must be a folder path",
+		`{"types":[{"id":"a","defaultFolder":" "}]}`: "must name a folder",
+	} {
+		if _, err := ParseTypesFile([]byte(body), KindEntry); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v, want %q", body, err, want)
+		}
+	}
+	if _, err := ParseTypesFile([]byte(`{"defaultFolder":"/","types":[]}`), KindDocument); err != nil {
+		t.Errorf("the root as default folder: %v", err)
+	}
+	if _, err := ParseTypesFile([]byte(`{"defaultFolder":"x","types":[]}`), KindLink); err == nil || !strings.Contains(err.Error(), "entries and documents") {
+		t.Errorf("a default folder for links: %v", err)
+	}
+}
+
 func TestConfigDeclaredIdentity(t *testing.T) {
 	idx := mustIndex(t, map[string]string{
 		"|entries/types.json":  `{"types":[{"id":"task"},{"id":"bug"}]}`,

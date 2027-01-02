@@ -114,7 +114,10 @@ func ClassifyConfig(rel string) (ConfigName, bool) {
 // TypesFile is a kind's types.json.
 type TypesFile struct {
 	Inheritance string // "off" ignores this kind's configuration above the folder
-	Types       []*TypeDef
+	// DefaultFolder is where new artifacts of the kind are saved by default
+	// (see Schema.DefaultFolder); a type entry may set its own.
+	DefaultFolder string
+	Types         []*TypeDef
 }
 
 // TypeDef is one type in a types.json: the type's own properties. Its
@@ -142,14 +145,24 @@ func removalMarker(m map[string]json.RawMessage, what, id string) (bool, error) 
 	return true, nil
 }
 
+// checkDefaultFolder validates a configured default folder of a kind.
+func checkDefaultFolder(v string, kind Kind) error {
+	if kind != KindEntry && kind != KindDocument {
+		return Invalid("defaultFolder is for entries and documents; links and comments are stored with the artifacts they belong to")
+	}
+	_, _, err := CleanDefaultFolder(v)
+	return err
+}
+
 // typeKeysReserved are set by the layout, not by a type entry.
 var typeKeysReserved = []string{"type", "kind", "inheritance"}
 
 // ParseTypesFile decodes and validates a kind's types.json.
 func ParseTypesFile(data []byte, kind Kind) (*TypesFile, error) {
 	var raw struct {
-		Inheritance string            `json:"inheritance"`
-		Types       []json.RawMessage `json:"types"`
+		Inheritance   string            `json:"inheritance"`
+		DefaultFolder *string           `json:"defaultFolder"`
+		Types         []json.RawMessage `json:"types"`
 	}
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return nil, Invalid("types file is not valid JSON: %v", err)
@@ -158,6 +171,12 @@ func ParseTypesFile(data []byte, kind Kind) (*TypesFile, error) {
 		return nil, Invalid("inheritance must be \"on\" or \"off\"")
 	}
 	tf := &TypesFile{Inheritance: raw.Inheritance}
+	if raw.DefaultFolder != nil {
+		if err := checkDefaultFolder(*raw.DefaultFolder, kind); err != nil {
+			return nil, err
+		}
+		tf.DefaultFolder = *raw.DefaultFolder
+	}
 	seen := map[string]bool{}
 	for i, t := range raw.Types {
 		var m map[string]json.RawMessage
@@ -186,6 +205,15 @@ func ParseTypesFile(data []byte, kind Kind) (*TypesFile, error) {
 		}
 		if _, ok := m["workflows"]; ok {
 			return nil, Invalid("type %q: a type has no list of workflows; give it a field of type \"workflow\" instead", id)
+		}
+		if v, ok := m["defaultFolder"]; ok {
+			var folder string
+			if err := json.Unmarshal(v, &folder); err != nil {
+				return nil, Invalid("type %q: defaultFolder must be a folder path", id)
+			}
+			if err := checkDefaultFolder(folder, kind); err != nil {
+				return nil, fmt.Errorf("type %q: %w", id, err)
+			}
 		}
 		if _, ok := m["fields"]; ok {
 			return nil, Invalid("type %q: a type has no list of fields; the fields of fields.json apply to every type, and the type's own fields belong in %s-fields.json", id, id)
@@ -573,14 +601,64 @@ func (idx *ConfigIndex) Effective(typ, folder string) *Schema {
 		return nil
 	}
 	eff, _ := idx.compose(typ, kind, ch)
+	if target, ok := idx.defaultFolder(ch, typ, folder); ok {
+		eff.DefaultFolder = "/" + target
+	}
 	return eff
+}
+
+// Project returns the project a folder belongs to: the nearest folder at or
+// above it that holds any configuration; the root when none does.
+func (idx *ConfigIndex) Project(folder string) string {
+	for _, scope := range Ancestors(folder) {
+		if idx.scopes[scope] != nil || idx.icons[scope] != nil {
+			return scope
+		}
+	}
+	return ""
+}
+
+// defaultFolderSetting finds the default folder configured for typ on a
+// chain and the folder whose types.json sets it: nearest folder first, and
+// within a folder the type's entry before the kind's setting. Only the type
+// entry in effect counts; an entry it replaces says nothing any more.
+func defaultFolderSetting(ch []scoped, typ string) (setting, scope string) {
+	entry := typeEntry(ch, typ)
+	for _, sc := range ch {
+		if td := sc.kc.typeByID[typ]; td != nil && td == entry && td.Schema.DefaultFolder != "" {
+			return td.Schema.DefaultFolder, sc.scope
+		}
+		if sc.kc.types != nil && sc.kc.types.DefaultFolder != "" {
+			return sc.kc.types.DefaultFolder, sc.scope
+		}
+	}
+	return "", ""
+}
+
+// defaultFolder resolves where a new artifact of typ is saved by default
+// when it is created in folder. A relative setting is resolved against the
+// project the artifact is created in, also when the setting is inherited
+// from a project above; a setting with a leading "/" is taken from the root.
+func (idx *ConfigIndex) defaultFolder(ch []scoped, typ, folder string) (string, bool) {
+	setting, _ := defaultFolderSetting(ch, typ)
+	if setting == "" {
+		return "", false
+	}
+	target, absolute, err := CleanDefaultFolder(setting)
+	if err != nil {
+		return "", false
+	}
+	if !absolute {
+		target = path.Join(idx.Project(folder), target)
+	}
+	return target, true
 }
 
 func (idx *ConfigIndex) compose(typ string, kind Kind, ch []scoped) (*Schema, []string) {
 	// A type entry is replaced whole: the nearest folder defining the type
 	// gives all of its properties, nothing is merged in from above.
 	eff := typeEntry(ch, typ).Schema.clone()
-	eff.Kind, eff.Fields, eff.Inheritance = kind, nil, ""
+	eff.Kind, eff.Fields, eff.Inheritance, eff.DefaultFolder = kind, nil, "", ""
 	if eff.DisplayName == "" {
 		eff.DisplayName = eff.Type
 	}
@@ -865,6 +943,16 @@ func (idx *ConfigIndex) Problems() []ConfigProblem {
 					}
 				}
 			}
+			// A default folder this folder sets must take the types it is
+			// for: its own and the ones it inherits.
+			for _, typ := range typeLayers(k.Kind, ch).Order {
+				if setting, by := defaultFolderSetting(ch, typ); by == scope && setting != "" {
+					if target, ok := idx.defaultFolder(ch, typ, scope); ok && idx.Effective(typ, target) == nil {
+						report(ConfigProblem{ConfigPath(scope, k.Dir+"/types.json"), fmt.Sprintf(
+							"default folder %q: type %q is not available in %s, so creating it there would be refused", setting, typ, folderLabel(target))})
+					}
+				}
+			}
 			var types []string
 			for id, td := range local.typeByID {
 				if td.Removed {
@@ -946,6 +1034,14 @@ func (idx *ConfigIndex) Problems() []ConfigProblem {
 func definesIn(ch []scoped, typ string) bool {
 	td := typeEntry(ch, typ)
 	return td != nil && !td.Removed
+}
+
+// folderLabel names a folder in a message; the root has no path.
+func folderLabel(folder string) string {
+	if folder == "" {
+		return "the repository root"
+	}
+	return folder
 }
 
 func appendOnce(list []string, s string) []string {

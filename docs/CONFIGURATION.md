@@ -73,6 +73,32 @@ directory names `"documents/*"`, `"entries/*"` work too). Entries combine, so
 allows any artifact, so a free link type needs only an id: `{ "id": "related" }`. An unknown
 kind in a pattern is rejected when the file is saved.
 
+**Default folder** — optional, for tidiness: a project can keep the artifacts of a kind or type
+in a subfolder of its own (`docs`, `requirements`). Without it an artifact is saved in the folder
+it is created in.
+
+```json
+{ "defaultFolder": "items",
+  "types": [ { "id": "task" }, { "id": "bug", "defaultFolder": "/triage" } ] }
+```
+
+- **Where:** `defaultFolder` at the top of `types.json` applies to every type of the kind; in a
+  type entry it applies to that type. Entries and documents only: links and comments are stored
+  with the artifacts they belong to.
+- **Inherited** like everything else: the nearest folder that sets one wins; within a folder the
+  type's own setting wins over the kind's.
+- **Relative path:** resolved against the **project the artifact is created in** — the nearest
+  folder at or above the current one that holds any configuration — also when the setting is
+  inherited. The root sets `"items"`; creating in `projectA` (has configuration) or in
+  `projectA/notes` (has none) offers `projectA/items`.
+- **Leading `/`:** counted from the repository root (`"/"` is the root itself).
+- **A default only:** the create dialog pre-selects the folder; the user can choose another one
+  for every artifact. A variant is still offered the folder of its base. The REST interface
+  saves where the request says; the effective schema of a type (`GET /api/schemas/effective`,
+  `GET /api/repository/types`) carries the resolved `defaultFolder` for the folder asked about.
+- **Checked:** a default folder in which the type is not available (removed there, or cut off by
+  `"inheritance": "off"`) is reported as a configuration problem, since creating there is refused.
+
 A type does not list its fields; a `fields` property in a type is refused. Which fields a type
 has follows from the fields files:
 

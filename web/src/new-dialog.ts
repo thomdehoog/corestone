@@ -33,16 +33,22 @@ export class NewDialog extends LightElement {
   /** Set when the chosen type is not visible at the typed folder: the save would be refused. */
   @state() private scopeError = "";
   private listed = false; // the chosen schema came from the visible types, not typed by hand
+  // The configuration may name a default folder for a kind or type. It is
+  // pre-selected while the folder is still the one the dialog opened on; a
+  // folder the user picked, and the folder of a variant's base, stay.
+  private origin = "";
+  private originTypes: Schema[] = [];
+  private folderPicked = false;
   private scopeTimer = 0;
   private scopeSeq = 0;
 
   override connectedCallback() {
     super.connectedCallback();
-    this.path = this.dialog.folder ?? store.state.route.folder;
+    this.path = this.origin = this.dialog.folder ?? store.state.route.folder;
     if (this.dialog.base) { this.base = this.dialog.base.guid; this.baseLabel = this.dialog.base.label; }
     const preset = this.dialog.type;
     api.types(this.path).then((r) => {
-      this.types = r.types.filter((t) => !this.dialog.kinds || this.dialog.kinds.includes(t.kind));
+      this.types = this.originTypes = r.types.filter((t) => !this.dialog.kinds || this.dialog.kinds.includes(t.kind));
       this.loading = false;
       if (preset) {
         const found = this.types.find((t) => t.type === preset);
@@ -60,7 +66,20 @@ export class NewDialog extends LightElement {
     for (const f of s.fields ?? []) if (f.default != null) this.values[f.id] = f.default;
     this.error = "";
     this.scopeError = "";
+    this.applyDefaultFolder(s);
     this.updateComplete.then(() => (this.querySelector<HTMLInputElement>("#new-title, #new-text"))?.focus());
+  }
+
+  /** Moves the folder to the chosen type's default folder, as configured for
+   *  the folder the dialog opened on, or back to that folder when the type has none. */
+  private applyDefaultFolder(s: Schema) {
+    if (this.folderPicked || this.dialog.base || (s.kind !== "entry" && s.kind !== "document")) return;
+    const configured = this.originTypes.find((t) => t.type === s.type)?.defaultFolder;
+    const folder = configured === undefined ? this.origin : configured.replace(/^\/+/, "");
+    if (folder === this.path) return;
+    this.path = folder;
+    window.clearTimeout(this.scopeTimer);
+    void this.followScope();
   }
 
   // Schemas apply lexically along the path, so a folder typed into another
@@ -68,6 +87,7 @@ export class NewDialog extends LightElement {
   // Follow the typed folder: refresh the visible types, rebuild the form from
   // the schema effective there, and say so before the server refuses the save.
   private onFolder(path: string) {
+    this.folderPicked = true;
     this.path = path;
     window.clearTimeout(this.scopeTimer);
     this.scopeTimer = window.setTimeout(() => this.followScope(), 250);

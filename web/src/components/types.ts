@@ -85,6 +85,8 @@ export interface Schema {
   entryTypes?: string[];
   presentation?: Record<string, unknown>;
   sources?: string[];
+  /** Effective schemas: where new artifacts of the type are saved by default, from the repository root with a leading "/". */
+  defaultFolder?: string;
 }
 
 export interface WorkflowState { id: string; name?: string; presentation?: IconPresentation; final?: boolean }

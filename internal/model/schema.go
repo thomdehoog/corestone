@@ -43,9 +43,15 @@ type Schema struct {
 	ReverseName string `json:"reverseName,omitempty"`
 	// EntryTypes are the entry types a document of this type makes (from its
 	// text); absent: every entry type allowed in the document's folder.
-	EntryTypes   []string       `json:"entryTypes,omitempty"`
-	Presentation map[string]any `json:"presentation,omitempty"`
-	Extra        map[string]any `json:"-"` // unknown top-level properties, passed through
+	EntryTypes []string `json:"entryTypes,omitempty"`
+	// DefaultFolder is where new artifacts of the type are saved unless the
+	// user picks another folder. In a definition: as configured, relative to
+	// the project or absolute with a leading "/". In an effective schema: the
+	// folder resolved for the place asked about, from the repository root
+	// with a leading "/" ("/" is the root itself).
+	DefaultFolder string         `json:"defaultFolder,omitempty"`
+	Presentation  map[string]any `json:"presentation,omitempty"`
+	Extra         map[string]any `json:"-"` // unknown top-level properties, passed through
 
 	// Sources lists the scopes whose definitions were composed (effective schemas only).
 	Sources []string `json:"sources,omitempty"`
@@ -55,7 +61,7 @@ type Schema struct {
 var knownSchemaKeys = map[string]bool{"type": true, "kind": true, "inheritance": true, "displayName": true,
 	"description": true, "hid": true, "fields": true, "sourceTypes": true,
 	"targetTypes": true, "cardinality": true, "reverseName": true, "presentation": true, "sources": true,
-	"entryTypes": true}
+	"entryTypes": true, "defaultFolder": true}
 
 // ParseSchema decodes and validates a schema definition file.
 func ParseSchema(data []byte) (*Schema, error) {
@@ -97,6 +103,24 @@ func (s *Schema) MarshalJSON() ([]byte, error) {
 		}
 	}
 	return json.Marshal(m)
+}
+
+// CleanDefaultFolder checks a configured default folder and returns it
+// cleaned: relative to the project ("docs"), or absolute from the repository
+// root with a leading "/" ("/archive", "/" for the root itself).
+func CleanDefaultFolder(v string) (folder string, absolute bool, err error) {
+	v = strings.TrimSpace(v)
+	if v == "" {
+		return "", false, Invalid("defaultFolder must name a folder; leave it out to save in the current folder")
+	}
+	absolute = strings.HasPrefix(v, "/")
+	if folder, err = CleanFolder(v); err != nil {
+		return "", false, fmt.Errorf("defaultFolder: %w", err)
+	}
+	if folder == "" && !absolute {
+		return "", false, Invalid("defaultFolder must name a folder; leave it out to save in the current folder")
+	}
+	return folder, absolute, nil
 }
 
 // Validate checks a single definition.

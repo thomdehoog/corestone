@@ -122,3 +122,29 @@ test("a configured default folder is pre-selected when creating", async ({ page 
   await page.locator(".type-card[data-type=note]").click();
   await expect(page.locator("#new-path")).toHaveValue(folder);
 });
+
+test("new link and comment: required fields above the built-in ones, the others below", async ({ page }) => {
+  const proj = `${folder}/order`;
+  await putConfig(proj, "links/types.json", { types: [{ id: "traces", displayName: "traces" }] });
+  await putConfig(proj, "links/traces-fields.json", { fields: [
+    { id: "note", name: "Note", type: "text" },
+    { id: "reason", name: "Reason", type: "text", required: true },
+    { id: "weight", name: "Weight", type: "integer", required: true },
+    { id: "extra", name: "Extra", type: "text" }] });
+  await putConfig(proj, "comments/types.json", { types: [{ id: "remark", displayName: "Remark" }] });
+  await putConfig(proj, "comments/fields.json", { fields: [
+    { id: "audience", name: "Audience", type: "text" },
+    { id: "topic", name: "Topic", type: "text", required: true }] });
+  // the labels of the form, top to bottom (without the mark of a required field)
+  const labels = async () => (await page.locator(".dialog form .field > label").allTextContents()).map((t) => t.replace("*", "").trim());
+  await page.goto(`/folder/${proj}`);
+  await page.locator("[data-test=new]").click();
+  await page.locator("[data-test=new-link]").click();
+  await page.locator(".type-card[data-type=traces]").click();
+  expect(await labels()).toEqual(["Reason", "Weight", "Source", "Target", "Note", "Extra"]);
+  await page.keyboard.press("Escape");
+  await page.locator("[data-test=new]").click();
+  await page.locator("[data-test=new-comment]").click();
+  await page.locator(".type-card[data-type=remark]").click();
+  expect(await labels()).toEqual(["Topic", "On", "Text", "Audience"]);
+});

@@ -4,7 +4,7 @@ import { customElement, state } from "lit/decorators.js";
 import { api } from "./api";
 import { navigate } from "./router";
 import { pickArtifact, store, type NewOptions } from "./store";
-import type { Kind, Schema } from "./components/types";
+import type { Field, Kind, Schema } from "./components/types";
 import { collectionOf, displayName, kindLabel, kindPlural, label } from "./components/artifact";
 import "./components/type-icon";
 import "./components/fields";
@@ -170,10 +170,18 @@ export class NewDialog extends LightElement {
     if (!this.schema) return this.pickType();
     const s = this.schema;
     const kind = this.kindOf();
+    const editor = (f: Field) => html`<corestone-field .field=${f} .value=${this.values[f.id]} .typeId=${s.type} .folder=${this.path}
+      @field-change=${(e: CustomEvent) => { this.values = { ...this.values, [e.detail.id]: e.detail.value }; }}></corestone-field>`;
+    // Links and comments have built-in fields of their own. Until fields can be laid out, the
+    // required fields of the type stand above those, and the others below, each in the order
+    // of the fields files.
+    const fields = (s.fields ?? []).filter((f) => f.type !== "workflow");
+    const onTop = kind === "link" || kind === "comment" ? fields.filter((f) => f.required) : [];
     return html`<h2><span>New ${displayName(s, s.type)} <span class="muted small">(${kindLabel[kind]})</span></span>
         <button class="btn sm" @click=${() => (this.schema = null)}>← type</button></h2>
       ${this.error ? html`<div class="notice error" role="alert">${this.error}</div>` : nothing}
       <form @submit=${(e: Event) => { e.preventDefault(); this.create(); }}>
+        ${onTop.map(editor)}
         ${kind === "entry" || kind === "document" ? html`
           <div class="field"><label for="new-title">Title<span class="req">*</span></label><div class="value">
             <input id="new-title" type="text" required .value=${this.titleText} @input=${(e: Event) => (this.titleText = (e.target as HTMLInputElement).value)} /></div></div>
@@ -203,8 +211,7 @@ export class NewDialog extends LightElement {
             <button type="button" class="btn sm" @click=${() => this.pickArtifact("target")}>${this.target ? "Change…" : "Select…"}</button></div></div>
           <div class="field"><label for="new-text">Text<span class="req">*</span></label><div class="value">
             <textarea id="new-text" required .value=${this.text} @input=${(e: Event) => (this.text = (e.target as HTMLTextAreaElement).value)}></textarea></div></div>` : nothing}
-        ${(s.fields ?? []).filter((f) => f.type !== "workflow").map((f) => html`<corestone-field .field=${f} .value=${this.values[f.id]} .typeId=${s.type} .folder=${this.path}
-          @field-change=${(e: CustomEvent) => { this.values = { ...this.values, [e.detail.id]: e.detail.value }; }}></corestone-field>`)}
+        ${fields.filter((f) => !onTop.includes(f)).map(editor)}
         ${(s.fields ?? []).some((f) => f.type === "workflow") ? html`<div class="help" style="margin-top:8px">${(s.fields ?? []).filter((f) => f.type === "workflow").map((f) => f.name || f.id).join(", ")}: starts in the initial state.</div>` : nothing}
         <div class="foot">
           <button type="submit" class="btn primary" ?disabled=${this.busy || !!this.scopeError} data-test="create">${this.busy ? "Creating…" : "Create"}</button>

@@ -153,9 +153,9 @@ async function check(o: OpenFile) {
 
 const warning = (w: Warning) => h("li", {}, h("span", { class: "path" }, w.path), " ", w.message);
 
-/** Corestone stores configuration files indented. One that came in another
- *  way on a single line is shown indented too, and stored so by the next
- *  save. The same goes for icons: one element per line. */
+/** A file stored on a single line is shown in the standard format: JSON indented, icons with
+ *  one element per line. A file with line breaks has a layout of its own, which is shown and
+ *  saved exactly as it is. */
 function readable(name: string, text: string): string {
   if (text.trim().includes("\n")) return text;
   if (name.endsWith(".svg")) return formatSVG(text);

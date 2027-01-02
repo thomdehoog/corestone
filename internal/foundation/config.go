@@ -72,12 +72,16 @@ func (f *Foundation) PutConfig(ctx context.Context, scope, rel string, body []by
 	if err != nil {
 		return nil, err
 	}
-	// Files are always written in the repository's one format, whatever the
-	// sender's layout was: JSON indented with one value per line, icons with
-	// one element per line. A change then shows in the history as the lines
-	// that changed.
+	// Text with line breaks has a layout its author chose, and is stored as
+	// sent: keys may share a line where that reads better. Text on a single
+	// line (what scripts and API clients send) has none and is written in the
+	// repository's format: JSON indented with one value per line, icons with
+	// one element per line. Either way a later change shows in the history as
+	// the lines that changed.
 	var obj *ojson.Object
-	if name.Role == model.RoleIcon {
+	if bytes.Contains(bytes.TrimSpace(body), []byte("\n")) {
+		// as sent
+	} else if name.Role == model.RoleIcon {
 		if body, err = model.FormatIcon(body); err != nil {
 			return nil, err
 		}

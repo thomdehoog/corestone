@@ -1,10 +1,9 @@
 #!/usr/bin/env bash
-# Rewrites every configuration file of a repository through the server, so
-# that all of them are stored in the one format (docs/CONFIGURATION.md):
-# JSON indented with one value per line, icons with one element per line.
-# Needed once for files that came in by a push, or were saved before the
-# server formatted them. Files already in the format are left alone (no
-# commit). Each rewritten file is one commit.
+# Sends every configuration file of a repository through the server again,
+# so that those stored on a single line get the standard format
+# (docs/CONFIGURATION.md): JSON indented with one value per line, icons with
+# one element per line. Files with line breaks have a layout of their own
+# and are left as they are (no commit). Each rewritten file is one commit.
 #
 #   scripts/reformat-config.sh [http://127.0.0.1:8080]
 #

@@ -853,21 +853,32 @@ func TestEnforcement(t *testing.T) {
 	}
 }
 
-// Configuration files are stored in one format, whatever layout was sent:
-// a change shows in the history as the lines that changed.
+// A configuration file sent on a single line is stored in the repository's
+// format; one sent with line breaks keeps the layout its author chose.
 func TestConfigFilesAreFormatted(t *testing.T) {
 	f := open(t)
 	ctx := context.Background()
 	const want = "{\n  \"types\": [\n    {\n      \"id\": \"note\",\n      \"displayName\": \"Note\"\n    }\n  ]\n}\n"
-	for _, sent := range []string{
-		`{"types":[{"id":"note","displayName":"Note"}]}`,                 // one line: a new file
-		"{\"types\":\n[{\"id\":\"note\",\n\t\"displayName\":\"Note\"}]}", // the sender's own layout over the stored file
+	own := "{\"types\": [\n  {\"id\": \"note\", \"displayName\": \"Note\"}\n]}\n"
+	for sent, stored := range map[string]string{
+		`{"types":[{"id":"note","displayName":"Note"}]}`:        want, // one line: formatted
+		`{"types":[{"id":"note","displayName":"Note"}]}` + "\n": want, // a line break at the end is no layout
+		own: own, // the author's layout: kept
 	} {
 		res := putConfig(t, f, "lab", "entries/types.json", sent)
 		data, sha, err := f.ConfigFile(ctx, "lab", "entries/types.json")
-		if err != nil || string(data) != want || sha != res.ETag {
-			t.Fatalf("stored %q (etag %s, answered %s), %v", data, sha, res.ETag, err)
+		if err != nil || string(data) != stored || sha != res.ETag {
+			t.Fatalf("sent %q: stored %q (etag %s, answered %s), %v", sent, data, sha, res.ETag, err)
 		}
+	}
+	// a layout is kept for icons too, and still checked
+	dot := "<svg xmlns=\"http://www.w3.org/2000/svg\">\n<g><circle r=\"6\"/></g>\n</svg>\n"
+	putConfig(t, f, "lab", "icons/own.svg", dot)
+	if data, _, _ := f.ConfigFile(ctx, "lab", "icons/own.svg"); string(data) != dot {
+		t.Fatalf("stored %q", data)
+	}
+	if _, err := f.PutConfig(ctx, "lab", "entries/types.json", []byte("{\"types\": [\n  {\"id\": \"note\", \"fields\": []}\n]}"), ""); !errors.Is(err, model.ErrValidation) {
+		t.Fatalf("an invalid file with a layout passed: %v", err)
 	}
 	// Icons too: an element per line.
 	res := putConfig(t, f, "lab", "icons/dot.svg", `<svg xmlns="http://www.w3.org/2000/svg"><g><circle r="6"/></g></svg>`)
@@ -875,7 +886,7 @@ func TestConfigFilesAreFormatted(t *testing.T) {
 		string(data) != "<svg xmlns=\"http://www.w3.org/2000/svg\">\n  <g>\n    <circle r=\"6\"/>\n  </g>\n</svg>\n" {
 		t.Fatalf("stored %q, %v", data, err)
 	}
-	// A file that came in by a push in another layout is formatted by the next save.
+	// A one-line save over any stored file is formatted.
 	putConfig(t, f, "lab", "entries/types.json", `{"types":[{"id":"note","displayName":"Note"},{"id":"memo"}]}`)
 	if data, _, _ := f.ConfigFile(ctx, "lab", "entries/types.json"); !strings.Contains(string(data), "    {\n      \"id\": \"memo\"\n    }\n") {
 		t.Fatalf("stored %q", data)

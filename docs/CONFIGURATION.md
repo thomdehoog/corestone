@@ -29,11 +29,13 @@ every key with its meaning, what is required, the allowed values, and an example
 file on its own; rules between files (a named enumeration exists, an icon is defined) are checked
 by the server on save and by the preview.
 
-**One format on disk.** A file saved through the API is stored in one format, whatever layout was
-sent: JSON indented, one value per line, with the key order kept; icons (SVG) with one element per
-line, indented, attributes in their order. A change therefore shows in the Git history as the
-lines that changed. A file that came in by a push in another layout is read as it is and gets the
-format with its next save; `scripts/reformat-config.sh` rewrites all files of a repository at once.
+**Format on disk.** Text saved through the API on a single line, as scripts and API clients send
+it, is stored in the standard format: JSON indented, one value per line, with the key order kept;
+icons (SVG) with one element per line, indented, attributes in their order. Text that has line
+breaks has a layout its author chose and is stored exactly as sent — keys may share a line where
+that reads better — and so is a file committed with Git. Either way a later change shows in the
+Git history as the lines that changed. `scripts/reformat-config.sh` gives the standard format to
+the files of a repository that are stored on a single line.
 
 ## 1. Layout
 

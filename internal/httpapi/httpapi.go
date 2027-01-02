@@ -21,6 +21,7 @@ import (
 
 	"github.com/thomdehoog/corestone/internal/accounts"
 	"github.com/thomdehoog/corestone/internal/foundation"
+	"github.com/thomdehoog/corestone/internal/frontends"
 	"github.com/thomdehoog/corestone/internal/gitx"
 	"github.com/thomdehoog/corestone/internal/model"
 	"github.com/thomdehoog/corestone/internal/ojson"
@@ -47,8 +48,11 @@ type Server struct {
 	// Diagrams is where the draw.io web app is served ("" when diagrams are off);
 	// GET /api/auth tells the client.
 	Diagrams string
-	roles    *roles
-	mux      *http.ServeMux
+	// Frontends are the separate apps served next to the main app (the admin,
+	// further views); nil when no definition file was given.
+	Frontends *frontends.Registry
+	roles     *roles
+	mux       *http.ServeMux
 }
 
 // New builds the API handler.
@@ -97,6 +101,7 @@ func (s *Server) routes() {
 	m := s.mux
 	// repository services
 	m.HandleFunc("GET /api/health", s.health)
+	m.HandleFunc("GET /api/frontends", s.frontendLinks)
 	s.authRoutes()
 	m.HandleFunc("GET /api/repository", s.status)
 	m.HandleFunc("GET /api/repository/tree", s.tree)

@@ -19,6 +19,7 @@ import (
 
 	"github.com/thomdehoog/corestone/internal/accounts"
 	"github.com/thomdehoog/corestone/internal/foundation"
+	"github.com/thomdehoog/corestone/internal/frontends"
 	"github.com/thomdehoog/corestone/internal/httpapi"
 )
 
@@ -41,6 +42,7 @@ func main() {
 		accessLog = flag.Bool("access-log", os.Getenv("CORESTONE_ACCESS_LOG") == "1", "log every HTTP request")
 		auth      = flag.String("auth", envOr("CORESTONE_AUTH", "local"), "sign-in: \"local\" (accounts with email and password) or \"none\" (open, for development)")
 		accFile   = flag.String("accounts", os.Getenv("CORESTONE_ACCOUNTS"), "accounts file for -auth local (default: accounts.json next to the repository)")
+		frontFile = flag.String("frontends", os.Getenv("CORESTONE_FRONTENDS"), "definition file of the frontends served next to the main app, such as the admin (watched: changes apply without a restart)")
 		showVer   = flag.Bool("version", false, "print the version and exit")
 	)
 	flag.Parse()
@@ -115,7 +117,24 @@ func main() {
 			log.Printf("corestone: diagrams off (no draw.io at %s)", *drawio)
 		}
 	}
-	handler := secureHeaders(mux)
+	var site http.Handler = mux
+	if *frontFile != "" {
+		reg, err := frontends.Open(*frontFile)
+		if err != nil {
+			log.Fatalf("corestone: frontends: %v", err)
+		}
+		api.Frontends = reg
+		go reg.Watch(ctx, 2*time.Second)
+		log.Printf("corestone: %d frontends from %s", len(reg.All()), *frontFile)
+		// Mounts change with the file, so they are matched per request,
+		// before the main app's own routes.
+		site = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if !api.ServeFrontend(w, r) {
+				mux.ServeHTTP(w, r)
+			}
+		})
+	}
+	handler := secureHeaders(site)
 	if *accessLog {
 		handler = logRequests(handler)
 	}

@@ -48,6 +48,7 @@ cfg "" entries/fields.json '{"fields":[
   {"id":"tags","name":"Tags","type":"enum","enum":"tags","multiple":true},
   {"id":"status","name":"Status","type":"workflow","workflow":"dev"}]}'
 cfg "" entries/requirement-fields.json '{"fields":[
+  {"id":"priority","name":"Priority","type":"enum","enum":"priority","required":true},
   {"id":"rationale","name":"Rationale","type":"multiline"},
   {"id":"due","name":"Due","type":"date"},
   {"id":"spec","name":"Spec link","type":"hyperlink"},
@@ -61,9 +62,8 @@ cfg "" entries/component-fields.json '{"fields":[
 cfg "" entries/types.json '{"types":[
   {"id":"requirement","displayName":"Requirement","description":"A single verifiable statement of need",
    "hid":{"prefix":"REQ"},
-   "fields":[{"id":"priority","required":true},"rationale","effort","due","tags","spec","status","publication"],
    "presentation":{"columns":["priority","effort","due","status"],"icon":"requirement"}},
-  {"id":"testcase","displayName":"Test case","hid":{"prefix":"TC","digits":3},"fields":["status"],"presentation":{"icon":"testcase"}},
+  {"id":"testcase","displayName":"Test case","hid":{"prefix":"TC","digits":3},"presentation":{"icon":"testcase"}},
   {"id":"component","displayName":"Component","hid":{"prefix":"CMP"},"presentation":{"icon":"component"}}]}'
 
 cfg "" documents/spec-fields.json '{"fields":[{"id":"audience","name":"Audience","type":"enum","options":[{"value":"internal"},{"value":"customer"}]},
@@ -81,7 +81,6 @@ cfg "" comments/types.json '{"types":[{"id":"comment","displayName":"Comment","p
 # A subtree that refines the requirement type with an extra field.
 cfg specs/safety entries/enums/asil-enum.json '{"name":"ASIL","options":[{"value":"A"},{"value":"B"},{"value":"C"},{"value":"D"}]}'
 cfg specs/safety entries/requirement-fields.json '{"fields":[{"id":"asil","name":"ASIL","type":"enum","enum":"asil"}]}'
-cfg specs/safety entries/types.json '{"types":[{"id":"requirement","fields":["asil"]}]}'
 
 # ---- dogfooding: the task tracker --------------------------------------------
 
@@ -102,14 +101,13 @@ cfg $T entries/enums/priority-enum.json '{"name":"Priority","options":[{"value":
   {"value":"high","presentation":{"color":"#a6852d"}},{"value":"urgent","presentation":{"color":"#d6455d"}}]}'
 cfg $T entries/enums/tags-enum.json '{"name":"Tags","extendable":true,"options":[{"value":"server"},{"value":"client"},{"value":"docs"}]}'
 cfg $T entries/fields.json '{"fields":[
-  {"id":"priority","name":"Priority","type":"enum","enum":"priority"},
+  {"id":"priority","name":"Priority","type":"enum","enum":"priority","required":true},
   {"id":"effort","name":"Effort (days)","type":"integer"},
   {"id":"description","name":"Description","type":"multiline"},
   {"id":"tags","name":"Tags","type":"enum","enum":"tags","multiple":true},
   {"id":"status","name":"Status","type":"workflow","workflow":"task"}]}'
 cfg $T entries/types.json '{"inheritance":"off","types":[
   {"id":"task","displayName":"Task","hid":{"prefix":"TSK"},
-   "fields":[{"id":"priority","required":true},"effort","description","tags","status"],
    "presentation":{"columns":["priority","effort","status"],"icon":"task"}}]}'
 
 # ---- requirements domain content ---------------------------------------------

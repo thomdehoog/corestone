@@ -53,7 +53,6 @@ Goals:
   "inheritance": "off",
   "types": [
     { "id": "task", "displayName": "Task", "hid": { "prefix": "TSK" },
-      "fields": [ { "id": "priority", "required": true }, "effort", "description", "tags", "status" ],
       "presentation": { "columns": ["priority", "effort"] } }
   ]
 }
@@ -74,9 +73,8 @@ directory names `"documents/*"`, `"entries/*"` work too). Entries combine, so
 allows any artifact, so a free link type needs only an id: `{ "id": "related" }`. An unknown
 kind in a pattern is rejected when the file is saved.
 
-A type's `fields` list names the shared fields it uses and sets their order and whether they are
-required for this type. Fields defined in `<type_id>-fields.json` belong to the type without being
-listed, and may set `required` directly.
+A type does not list its fields; a `fields` property in a type is refused. Which fields a type
+has follows from the fields files:
 
 **`fields.json` / `<type_id>-fields.json`** — field definitions with the Foundation's field types
 (design guide §4.6). Enumeration fields reference an enumeration by id; single or multiple choice
@@ -84,9 +82,18 @@ is a property of the field, so one enumeration can back both:
 
 ```json
 { "fields": [
-    { "id": "priority", "name": "Priority", "type": "enum", "enum": "priority" },
+    { "id": "priority", "name": "Priority", "type": "enum", "enum": "priority", "required": true },
     { "id": "tags", "name": "Tags", "type": "enum", "enum": "tags", "multiple": true } ] }
 ```
+
+- **Universal fields** (`fields.json`) apply to **every type of the kind** — a field such as
+  `tags` or `owner` is defined once and every type has it.
+- **A type's own fields** (`<type_id>-fields.json`) apply to that type only.
+- **Order:** the universal fields first, then the type's own, each in the order of their file;
+  where several folders contribute, the folders nearer the root come first.
+- **Different for one type:** a field with the same id in `<type_id>-fields.json` replaces the
+  universal field for that type, as a whole. This is how a field becomes `required` for one type
+  only: a complete copy of it with `"required": true`.
 
 A **dynamic enumeration** offers artifacts instead of a fixed list. It has a `source` in place of
 options:
@@ -211,8 +218,9 @@ All lookups walk the folder lineage of the artifact, **nearest folder first**, t
 - **Types.** The types visible in a folder are those of every `types.json` of the kind on the
   lineage, up to the cut-off. A type defined at several levels composes as today: the nearer
   definition wins per property.
-- **Fields of a type** compose by field id across the lineage, nearer wins; within one folder
-  `<type_id>-fields.json` wins over `fields.json`.
+- **Fields of a type** are the universal fields of its kind and the type's own, from every folder
+  on the lineage (§2). A definition replaces another with the same id as a whole: the nearer
+  folder wins; within one folder `<type_id>-fields.json` wins over `fields.json`.
 - **Enumerations and workflows** referenced by id: in each folder, `<type_id>-<id>` first, then
   the shared `<id>`; the first folder on the lineage that has either wins.
 - **Icons** resolve by name from the artifact's folder, nearest folder first, so any folder can add
@@ -262,7 +270,7 @@ The server enforces the effective configuration at the artifact's location:
   a search or subtree view combines artifacts with the same type name from different scopes.
 - **Workflow sorting:** workflow fields and the overview's State column use the sequence of the
   workflow's `states` list, reversed for descending order, not state names or transitions.
-  The State column compares the type's workflow fields in the order of its `fields` list, using
+  The State column compares the type's workflow fields in the order of its fields, using
   subsequent ones to break ties. Definitions are loaded for each artifact's folder and type. Unlisted
   states follow defined states; missing states stay last in both directions.
 - Direct Git pushes cannot be refused. Violations they introduce are reported by the validation

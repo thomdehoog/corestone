@@ -27,8 +27,8 @@ func TestQueryLanguage(t *testing.T) {
 	}
 	commit(t, repo, "config",
 		gitx.Op{Path: ".corestone/config/entries/types.json", Content: []byte(`{"types":[
-			{"id":"task","fields":["priority","tags","effort","due","done","description","status","review","product"]},
-			{"id":"note","fields":["description"]},{"id":"product"}]}`)},
+			{"id":"task"},
+			{"id":"note"},{"id":"product"}]}`)},
 		gitx.Op{Path: ".corestone/config/entries/fields.json", Content: []byte(`{"fields":[
 			{"id":"priority","type":"enum","options":[{"value":"low"},{"value":"medium"},{"value":"high"}]},
 			{"id":"tags","type":"enum","multiple":true,"extendable":true,"options":[{"value":"server"},{"value":"docs"}]},

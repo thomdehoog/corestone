@@ -117,26 +117,11 @@ type TypesFile struct {
 	Types       []*TypeDef
 }
 
-// TypeDef is one type in a types.json: the type's own properties, and the
-// fields it uses with their order and per-type required flag.
+// TypeDef is one type in a types.json: the type's own properties. Its
+// fields are not listed there: the universal fields of the kind (fields.json)
+// apply to every type, and a type's own fields are in <type>-fields.json.
 type TypeDef struct {
 	Schema *Schema // Type and Kind set, no Fields
-	Fields []FieldRef
-}
-
-// FieldRef selects a field for a type: "id" or {"id": ..., "required": ...}.
-type FieldRef struct {
-	ID       string `json:"id"`
-	Required *bool  `json:"required,omitempty"`
-}
-
-// UnmarshalJSON accepts a plain field id as well as the object form.
-func (r *FieldRef) UnmarshalJSON(b []byte) error {
-	if err := json.Unmarshal(b, &r.ID); err == nil {
-		return nil
-	}
-	type plain FieldRef
-	return json.Unmarshal(b, (*plain)(r))
 }
 
 // typeKeysReserved are set by the layout, not by a type entry.
@@ -178,23 +163,9 @@ func ParseTypesFile(data []byte, kind Kind) (*TypesFile, error) {
 		if _, ok := m["workflows"]; ok {
 			return nil, Invalid("type %q: a type has no list of workflows; give it a field of type \"workflow\" instead", id)
 		}
-		var refs []FieldRef
-		if f, ok := m["fields"]; ok {
-			if err := json.Unmarshal(f, &refs); err != nil {
-				return nil, Invalid("type %q: fields must list field ids", id)
-			}
+		if _, ok := m["fields"]; ok {
+			return nil, Invalid("type %q: a type has no list of fields; the fields of fields.json apply to every type, and the type's own fields belong in %s-fields.json", id, id)
 		}
-		used := map[string]bool{}
-		for _, r := range refs {
-			if problem := fieldIDProblem(r.ID); problem != "" {
-				return nil, Invalid("type %q: %s", id, problem)
-			}
-			if used[r.ID] {
-				return nil, Invalid("type %q lists field %q twice", id, r.ID)
-			}
-			used[r.ID] = true
-		}
-		delete(m, "fields")
 		delete(m, "id")
 		m["type"], _ = json.Marshal(id)
 		m["kind"], _ = json.Marshal(kind)
@@ -206,7 +177,7 @@ func ParseTypesFile(data []byte, kind Kind) (*TypesFile, error) {
 		if err := validateIconPresentation(s.Presentation); err != nil {
 			return nil, fmt.Errorf("type %q: %w", id, err)
 		}
-		tf.Types = append(tf.Types, &TypeDef{Schema: s, Fields: refs})
+		tf.Types = append(tf.Types, &TypeDef{Schema: s})
 	}
 	return tf, nil
 }
@@ -416,7 +387,8 @@ type ConfigProblem struct {
 type kindConfig struct {
 	types      *TypesFile
 	typeByID   map[string]*TypeDef
-	shared     map[string]*Field
+	shared     map[string]*Field // universal fields: fields.json
+	sharedIDs  []string          // their ids in file order
 	typeFields map[string]map[string]*Field
 	typeOrder  map[string][]string // field ids of <type>-fields.json in file order
 	enums      map[string]*Enum
@@ -474,6 +446,8 @@ func NewConfigIndex(files []ConfigFile) (*ConfigIndex, []ConfigProblem) {
 				m[v[i].ID] = &v[i]
 				if n.Name != "" {
 					kc.typeOrder[n.Name] = append(kc.typeOrder[n.Name], v[i].ID)
+				} else {
+					kc.sharedIDs = append(kc.sharedIDs, v[i].ID)
 				}
 			}
 			if n.Name == "" {
@@ -561,42 +535,38 @@ func (idx *ConfigIndex) compose(typ string, kind Kind, ch []scoped) (*Schema, []
 	}
 	eff := Compose(defs)
 	eff.Kind = kind
-	// Field ids in order of first appearance from the root down; the nearest
-	// required flag of a type's field list wins.
+	// Every type has the universal fields of its kind, then its own: each
+	// group in file order, folders from the root down. An id keeps the place
+	// of its first appearance; fieldDef picks the definition that applies.
 	var ids []string
 	seen := map[string]bool{}
-	required := map[string]*bool{}
-	add := func(id string) {
-		if !seen[id] {
-			seen[id] = true
-			ids = append(ids, id)
+	add := func(list []string) {
+		for _, id := range list {
+			if !seen[id] {
+				seen[id] = true
+				ids = append(ids, id)
+			}
 		}
 	}
 	for i := len(ch) - 1; i >= 0; i-- {
-		if td := ch[i].kc.typeByID[typ]; td != nil {
-			for _, r := range td.Fields {
-				add(r.ID)
-				if r.Required != nil {
-					required[r.ID] = r.Required
-				}
-			}
-		}
-		for _, id := range ch[i].kc.typeOrder[typ] {
-			add(id)
+		add(ch[i].kc.sharedIDs)
+	}
+	for i := len(ch) - 1; i >= 0; i-- {
+		add(ch[i].kc.typeOrder[typ])
+	}
+	// The folders the type comes from: those with an entry for it or with
+	// fields it gets, root first.
+	eff.Sources = nil
+	for i := len(ch) - 1; i >= 0; i-- {
+		if kc := ch[i].kc; kc.typeByID[typ] != nil || len(kc.sharedIDs) > 0 || len(kc.typeOrder[typ]) > 0 {
+			eff.Sources = append(eff.Sources, ch[i].scope)
 		}
 	}
 	var problems []string
 	for _, id := range ids {
 		def := fieldDef(ch, typ, id)
-		if def == nil {
-			problems = append(problems, fmt.Sprintf("type %q uses field %q, which is not defined", typ, id))
-			continue
-		}
 		f := *def
 		f.Options = append([]EnumOption(nil), def.Options...)
-		if r := required[id]; r != nil {
-			f.Required = *r
-		}
 		if f.Type == FieldEnum && f.Enum != "" {
 			e, _ := lookup(ch, typ, f.Enum, func(kc *kindConfig) map[string]*Enum { return kc.enums },
 				func(e *Enum) (string, string) { return e.ID, e.Type })
@@ -777,10 +747,24 @@ func (idx *ConfigIndex) Problems() []ConfigProblem {
 					types = append(types, id)
 				}
 			}
+			// Its universal fields reach every type visible here.
+			universal := map[string]bool{}
+			if len(local.sharedIDs) > 0 {
+				for _, sc := range ch {
+					for id := range sc.kc.typeByID {
+						if local.typeByID[id] == nil && local.typeOrder[id] == nil && !universal[id] {
+							universal[id] = true
+							types = append(types, id)
+						}
+					}
+				}
+			}
 			sort.Strings(types)
 			for _, typ := range types {
 				file := ConfigPath(scope, k.Dir+"/types.json")
-				if local.typeByID[typ] == nil {
+				if universal[typ] {
+					file = ConfigPath(scope, k.Dir+"/fields.json")
+				} else if local.typeByID[typ] == nil {
 					file = ConfigPath(scope, k.Dir+"/"+typ+"-fields.json")
 				}
 				if !definesIn(ch, typ) {

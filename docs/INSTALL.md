@@ -159,16 +159,22 @@ cfg "" entries/workflows/dev-workflow.json '{
   ]}'
 ```
 
-**Fields and an enumeration** — shared by the kind's types, or `<type>-fields.json` for one type:
+**Fields and an enumeration** — `fields.json` holds the universal fields, which every type of the
+kind gets; `<type>-fields.json` holds the fields of one type:
 
 ```sh
 cfg "" entries/enums/priority-enum.json '{"options": [{"value": "low"}, {"value": "medium"}, {"value": "high"}]}'
 cfg "" entries/fields.json '{"fields": [
   {"id": "priority",  "name": "Priority",  "type": "enum", "enum": "priority"},
-  {"id": "rationale", "name": "Rationale", "type": "multiline"},
-  {"id": "due",       "name": "Due",       "type": "date"},
   {"id": "status",    "name": "Status",    "type": "workflow", "workflow": "dev"}]}'
+cfg "" entries/requirement-fields.json '{"fields": [
+  {"id": "priority",  "name": "Priority",  "type": "enum", "enum": "priority", "required": true},
+  {"id": "rationale", "name": "Rationale", "type": "multiline"},
+  {"id": "due",       "name": "Due",       "type": "date"}]}'
 ```
+
+A type's own file may repeat a universal field to change it for that type, as `priority` above,
+which is required for requirements only.
 
 Field types: `hid`, `boolean`, `integer`, `float`, `currency`, `date`, `time`, `datetime`, `text`,
 `multiline`, `richtext`, `enum` (options inline or `"enum": "<id>"`; single or `"multiple": true`;
@@ -176,13 +182,12 @@ Field types: `hid`, `boolean`, `integer`, `float`, `currency`, `date`, `time`, `
 `reference`, `references`, `attachment`, `json`, `workflow` (`"workflow": "<id>"`; the value is
 the state, changed by transitions only).
 
-**Entry types** — HID generation, the fields they use (order and `required` per type),
-presentation:
+**Entry types** — HID generation and presentation. A type does not list its fields: it has the
+universal ones and its own.
 
 ```sh
 cfg "" entries/types.json '{"types": [
   {"id": "requirement", "displayName": "Requirement", "hid": {"prefix": "REQ"},
-   "fields": [{"id": "priority", "required": true}, "rationale", "due", "status"],
    "presentation": {"columns": ["priority", "due", "status"]}},
   {"id": "testcase", "displayName": "Test case", "hid": {"prefix": "TC"}}]}'
 ```
@@ -197,8 +202,8 @@ cfg "" links/types.json '{"types": [
 cfg "" comments/types.json '{"types": [{"id": "comment"}]}'
 ```
 
-The response of each write lists `warnings`: references that do not resolve yet, such as a field a
-type uses but no file defines. A file that does not parse is refused.
+The response of each write lists `warnings`: references that do not resolve yet, such as a field
+naming an enumeration no file defines. A file that does not parse is refused.
 
 **Scoped refinement and independent subtrees** — definitions resolve nearest folder first, so
 `specs/safety` can add an `asil` field to `requirement` without touching the root definition, and a
@@ -206,7 +211,6 @@ kind's `types.json` with `"inheritance": "off"` ignores everything above for tha
 
 ```sh
 cfg specs/safety entries/requirement-fields.json '{"fields": [{"id": "asil", "type": "enum", "options": [{"value": "A"}, {"value": "D"}]}]}'
-cfg specs/safety entries/types.json '{"types": [{"id": "requirement", "fields": ["asil"]}]}'
 cfg tasks entries/types.json '{"inheritance": "off", "types": [{"id": "task", "hid": {"prefix": "TSK"}}]}'
 ```
 

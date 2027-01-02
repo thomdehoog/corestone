@@ -21,7 +21,7 @@ func TestTableQueryOrder(t *testing.T) {
 	}
 	commit(t, repo, "config",
 		gitx.Op{Path: ".corestone/config/entries/types.json", Content: []byte(`{"types":[
-			{"id":"req","displayName":"Requirement","fields":["prio","tags","n","stage"]},
+			{"id":"req","displayName":"Requirement"},
 			{"id":"zz","displayName":"Alpha"}]}`)},
 		gitx.Op{Path: ".corestone/config/entries/fields.json", Content: []byte(`{"fields":[
 			{"id":"prio","type":"enum","options":[{"value":"low"},{"value":"medium"},{"value":"high"}]},
@@ -136,9 +136,9 @@ func TestTableQueryScopedRanks(t *testing.T) {
 		return gitx.Op{Path: dir + "/" + guid + "/.corestone.json", Content: entryJSON(guid, "req", guid, "", `"fields":{"prio":"`+prio+`"}`)}
 	}
 	commit(t, repo, "config",
-		gitx.Op{Path: ".corestone/config/entries/types.json", Content: []byte(`{"types":[{"id":"req","fields":["prio"]}]}`)},
+		gitx.Op{Path: ".corestone/config/entries/types.json", Content: []byte(`{"types":[{"id":"req"}]}`)},
 		gitx.Op{Path: ".corestone/config/entries/fields.json", Content: []byte(`{"fields":[{"id":"prio","type":"enum","options":[{"value":"low"},{"value":"high"}]}]}`)},
-		gitx.Op{Path: "scoped/.corestone/config/entries/types.json", Content: []byte(`{"types":[{"id":"req","fields":["prio"]}]}`)},
+		gitx.Op{Path: "scoped/.corestone/config/entries/types.json", Content: []byte(`{"types":[{"id":"req"}]}`)},
 		gitx.Op{Path: "scoped/.corestone/config/entries/fields.json", Content: []byte(`{"fields":[{"id":"prio","type":"enum","options":[{"value":"high"},{"value":"low"}]}]}`)})
 	commit(t, repo, "entries", entry("root", r1, "high"), entry("root", r2, "low"), entry("scoped", s1, "low"), entry("scoped", s2, "high"))
 	if err := p.Sync(ctx); err != nil {

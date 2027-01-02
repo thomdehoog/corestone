@@ -36,7 +36,7 @@ func TestIconPresentation(t *testing.T) {
 	for _, color := range []string{"#abc", "#abcdef", "rebeccapurple", "rgb(10 20 30 / 50%)", "hsl(120 50% 50%)"} {
 		t.Run(color, func(t *testing.T) {
 			idx := mustIndex(t, map[string]string{
-				"|entries/types.json":               `{"types":[{"id":"task","fields":["priority"],"presentation":{"backgroundColor":"` + color + `"}}]}`,
+				"|entries/types.json":               `{"types":[{"id":"task","presentation":{"backgroundColor":"` + color + `"}}]}`,
 				"|entries/fields.json":              `{"fields":[{"id":"priority","type":"enum","enum":"priority"}]}`,
 				"|entries/enums/priority-enum.json": `{"options":[{"value":"high","presentation":{"color":"red","icon":"risk","backgroundColor":"` + color + `"}}]}`,
 			})
@@ -125,15 +125,19 @@ func TestClassifyConfig(t *testing.T) {
 }
 
 func TestParseConfigFiles(t *testing.T) {
-	tf, err := ParseTypesFile([]byte(`{"inheritance":"off","types":[{"id":"task","displayName":"Task","hid":{"prefix":"TSK"},
-		"fields":["effort",{"id":"priority","required":true}],"x-app":1}]}`), KindEntry)
+	tf, err := ParseTypesFile([]byte(`{"inheritance":"off","types":[{"id":"task","displayName":"Task","hid":{"prefix":"TSK"},"x-app":1}]}`), KindEntry)
 	if err != nil {
 		t.Fatal(err)
 	}
 	td := tf.Types[0]
 	if tf.Inheritance != "off" || td.Schema.Type != "task" || td.Schema.Kind != KindEntry || td.Schema.HID.Prefix != "TSK" ||
-		len(td.Fields) != 2 || td.Fields[0].ID != "effort" || !*td.Fields[1].Required || td.Schema.Extra["x-app"] == nil {
+		td.Schema.Extra["x-app"] == nil {
 		t.Fatalf("types file %+v / %+v", tf, td.Schema)
+	}
+	// A type does not list its fields: the universal ones apply to every type.
+	if _, err := ParseTypesFile([]byte(`{"types":[{"id":"task","fields":["effort"]}]}`), KindEntry); err == nil ||
+		!strings.Contains(err.Error(), "a type has no list of fields") || !strings.Contains(err.Error(), "task-fields.json") {
+		t.Fatalf("a field list in a type: %v", err)
 	}
 	lf, err := ParseTypesFile([]byte(`{"types":[{"id":"verifies","displayName":"verifies","reverseName":"verified by"}]}`), KindLink)
 	if err != nil || lf.Types[0].Schema.ReverseName != "verified by" || lf.Types[0].Schema.Extra["reverseName"] != nil {
@@ -202,19 +206,17 @@ func TestParseConfigFiles(t *testing.T) {
 // types are cut off from the root while links and comments still inherit.
 var trackerConfig = map[string]string{
 	"|entries/types.json": `{"types":[
-		{"id":"requirement","displayName":"Requirement","hid":{"prefix":"REQ"},
-		 "fields":[{"id":"priority","required":true},"rationale","status"]},
-		{"id":"component","fields":["priority"]}]}`,
+		{"id":"requirement","displayName":"Requirement","hid":{"prefix":"REQ"}},
+		{"id":"component"}]}`,
 	"|entries/fields.json":                 `{"fields":[{"id":"priority","name":"Priority","type":"enum","enum":"priority"}]}`,
-	"|entries/requirement-fields.json":     `{"fields":[{"id":"rationale","type":"multiline"},{"id":"verified","type":"boolean"},{"id":"status","type":"workflow","workflow":"dev"}]}`,
+	"|entries/requirement-fields.json":     `{"fields":[{"id":"priority","name":"Priority","type":"enum","enum":"priority","required":true},{"id":"rationale","type":"multiline"},{"id":"verified","type":"boolean"},{"id":"status","type":"workflow","workflow":"dev"}]}`,
 	"|entries/enums/priority-enum.json":    `{"options":[{"value":"low"},{"value":"high"}]}`,
 	"|entries/workflows/dev-workflow.json": `{"states":["open","done"],"transitions":[{"id":"finish","from":"open","to":"done"}]}`,
 	"|links/types.json":                    `{"types":[{"id":"related","sourceTypes":["*"],"targetTypes":["*"]}]}`,
 	"|comments/types.json":                 `{"types":[{"id":"comment"}]}`,
 	"tasks|entries/types.json": `{"inheritance":"off","types":[
-		{"id":"task","displayName":"Task","hid":{"prefix":"TSK"},
-		 "fields":[{"id":"priority","required":true},"effort","tags","status"]}]}`,
-	"tasks|entries/fields.json": `{"fields":[{"id":"priority","name":"Priority","type":"enum","enum":"priority"},
+		{"id":"task","displayName":"Task","hid":{"prefix":"TSK"}}]}`,
+	"tasks|entries/fields.json": `{"fields":[{"id":"priority","name":"Priority","type":"enum","enum":"priority","required":true},
 		{"id":"effort","type":"integer"},{"id":"tags","type":"enum","enum":"tags","multiple":true},{"id":"status","name":"Status","type":"workflow","workflow":"task"}]}`,
 	"tasks|entries/enums/priority-enum.json":      `{"options":[{"value":"low"},{"value":"medium"}]}`,
 	"tasks|entries/enums/task-priority-enum.json": `{"options":[{"value":"low"},{"value":"medium"},{"value":"urgent"}]}`,
@@ -241,14 +243,16 @@ func TestConfigResolution(t *testing.T) {
 	}
 
 	req := idx.Effective("requirement", "specs/boot")
-	if req.Kind != KindEntry || req.HID.Prefix != "REQ" || fieldIDs(req) != "priority,rationale,status,verified" {
+	if req.Kind != KindEntry || req.HID.Prefix != "REQ" || fieldIDs(req) != "priority,rationale,verified,status" {
 		t.Fatalf("requirement %+v fields %s", req, fieldIDs(req))
 	}
 	if f := req.Field("priority"); !f.Required || options(f) != "low,high" {
 		t.Fatalf("requirement priority %+v", f)
 	}
-	if comp := idx.Effective("component", ""); comp.Field("priority").Required {
-		t.Fatal("required is per type: component lists priority as optional")
+	// Universal fields reach every type; required for one type is a full
+	// copy of the field among the type's own.
+	if comp := idx.Effective("component", ""); fieldIDs(comp) != "priority" || comp.Field("priority").Required {
+		t.Fatalf("component gets the universal field as defined: %s %+v", fieldIDs(comp), comp.Field("priority"))
 	}
 
 	task := idx.Effective("task", "tasks/sprint-1")
@@ -281,15 +285,15 @@ func TestConfigResolution(t *testing.T) {
 
 func TestConfigPrecedence(t *testing.T) {
 	idx := mustIndex(t, map[string]string{
-		"|entries/types.json":                    `{"types":[{"id":"task","fields":["priority","size"]}]}`,
+		"|entries/types.json":                    `{"types":[{"id":"task"}]}`,
 		"|entries/fields.json":                   `{"fields":[{"id":"priority","type":"enum","enum":"priority"},{"id":"size","type":"integer"}]}`,
 		"|entries/enums/task-priority-enum.json": `{"options":[{"value":"root-task"}]}`,
 		"|entries/enums/priority-enum.json":      `{"options":[{"value":"root"}]}`,
 		// A nearer folder wins even with a shared definition over a farther type-specific one.
 		"team|entries/enums/priority-enum.json": `{"options":[{"value":"team"}]}`,
 		// A nearer folder refines the type: adds a field and redefines another.
-		"team|entries/types.json":       `{"types":[{"id":"task","displayName":"Team task","fields":[{"id":"size","required":true},"owner"]}]}`,
-		"team|entries/task-fields.json": `{"fields":[{"id":"size","type":"float"},{"id":"owner","type":"text"}]}`,
+		"team|entries/types.json":       `{"types":[{"id":"task","displayName":"Team task"}]}`,
+		"team|entries/task-fields.json": `{"fields":[{"id":"size","type":"float","required":true},{"id":"owner","type":"text"}]}`,
 	})
 	if f := idx.Effective("task", "").Field("priority"); options(f) != "root-task" {
 		t.Fatalf("root: type-specific before shared: %s", options(f))
@@ -306,9 +310,69 @@ func TestConfigPrecedence(t *testing.T) {
 	}
 }
 
+// Universal fields (fields.json) apply to every type of the kind without
+// being listed: first the universal ones, then the type's own, each in file
+// order from the root down.
+func TestUniversalFields(t *testing.T) {
+	idx, _ := NewConfigIndex(files(map[string]string{
+		"|entries/types.json":       `{"types":[{"id":"task"},{"id":"bug"}]}`,
+		"|entries/fields.json":      `{"fields":[{"id":"owner","type":"text"},{"id":"size","type":"integer"}]}`,
+		"|entries/task-fields.json": `{"fields":[{"id":"due","type":"date"},{"id":"size","type":"float","required":true}]}`,
+		"|documents/types.json":     `{"types":[{"id":"spec"}]}`,
+		// A folder below adds a universal field and a field of its own type.
+		"team|entries/types.json":      `{"types":[{"id":"story"}]}`,
+		"team|entries/fields.json":     `{"fields":[{"id":"sprint","type":"text"},{"id":"broken","type":"enum","enum":"absent"}]}`,
+		"team|entries/bug-fields.json": `{"fields":[{"id":"severity","type":"text"}]}`,
+	}))
+	for typ, want := range map[string]string{"task": "owner,size,due", "bug": "owner,size"} {
+		if got := fieldIDs(idx.Effective(typ, "")); got != want {
+			t.Errorf("%s at the root: %s, want %s", typ, got, want)
+		}
+	}
+	// The type's own definition of a universal field wins for that type only.
+	if f := idx.Effective("task", "").Field("size"); f.Type != FieldFloat || !f.Required {
+		t.Errorf("task size %+v", f)
+	}
+	if f := idx.Effective("bug", "").Field("size"); f.Type != FieldInteger || f.Required {
+		t.Errorf("bug size %+v", f)
+	}
+	for typ, want := range map[string]string{"task": "owner,size,sprint,due", "bug": "owner,size,sprint,severity", "story": "owner,size,sprint"} {
+		if got := fieldIDs(idx.Effective(typ, "team")); got != want {
+			t.Errorf("%s in team: %s, want %s", typ, got, want)
+		}
+	}
+	// A folder that only adds fields is a source of the type as well.
+	if got := strings.Join(idx.Effective("bug", "team").Sources, ","); got != ",team" {
+		t.Errorf("sources of bug in team: %q", got)
+	}
+	// Universal fields belong to their kind.
+	if got := fieldIDs(idx.Effective("spec", "team")); got != "" {
+		t.Errorf("a document type got entry fields: %s", got)
+	}
+	// A universal field that does not resolve is reported for the types it
+	// reaches: at the file that brings it to an inherited type.
+	var msgs []string
+	for _, p := range idx.Problems() {
+		msgs = append(msgs, p.Path+": "+p.Message)
+	}
+	all := strings.Join(msgs, "\n")
+	for _, want := range []string{
+		`team/.corestone/config/entries/fields.json: field "broken" of type "task" uses enumeration "absent", which is not defined`,
+		`team/.corestone/config/entries/types.json: field "broken" of type "story" uses enumeration "absent", which is not defined`,
+		`team/.corestone/config/entries/bug-fields.json: field "broken" of type "bug" uses enumeration "absent", which is not defined`,
+	} {
+		if !strings.Contains(all, want) {
+			t.Errorf("missing problem %q in\n%s", want, all)
+		}
+	}
+	if len(msgs) != 3 {
+		t.Errorf("problems:\n%s", all)
+	}
+}
+
 func TestConfigDeclaredIdentity(t *testing.T) {
 	idx := mustIndex(t, map[string]string{
-		"|entries/types.json":  `{"types":[{"id":"task","fields":["priority"]},{"id":"bug","fields":["priority"]}]}`,
+		"|entries/types.json":  `{"types":[{"id":"task"},{"id":"bug"}]}`,
 		"|entries/fields.json": `{"fields":[{"id":"priority","type":"enum","enum":"priority"}]}`,
 		// A shared enumeration that merely happens to be called task-priority.
 		"|entries/enums/task-priority-enum.json": `{"id":"task-priority","options":[{"value":"other"}]}`,
@@ -326,7 +390,7 @@ func TestConfigDeclaredIdentity(t *testing.T) {
 
 func TestConfigProblems(t *testing.T) {
 	idx, fileProblems := NewConfigIndex(files(map[string]string{
-		"|entries/types.json":             `{"types":[{"id":"task","fields":["nope","priority","flow"]},{"id":"related"}]}`,
+		"|entries/types.json":             `{"types":[{"id":"task"},{"id":"related"}]}`,
 		"|entries/fields.json":            `{"fields":[{"id":"priority","type":"enum","enum":"absent"},{"id":"flow","type":"workflow","workflow":"gone"}]}`,
 		"|entries/ghost-fields.json":      `{"fields":[{"id":"x","type":"text"}]}`,
 		"|links/types.json":               `{"types":[{"id":"related"}]}`,
@@ -347,7 +411,6 @@ func TestConfigProblems(t *testing.T) {
 	}
 	all := strings.Join(msgs, "\n")
 	for _, want := range []string{
-		`entries/types.json: type "task" uses field "nope", which is not defined`,
 		`entries/types.json: field "priority" of type "task" uses enumeration "absent", which is not defined`,
 		`entries/types.json: field "flow" of type "task" uses workflow "gone", which is not defined`,
 		`entries/ghost-fields.json: fields for type "ghost", which is not defined here`,
@@ -357,9 +420,16 @@ func TestConfigProblems(t *testing.T) {
 			t.Errorf("missing problem %q in\n%s", want, all)
 		}
 	}
-	// Reported where introduced, not again for the subfolder that inherits them.
-	if strings.Contains(all, "sub/") {
-		t.Fatalf("inherited problems repeated in a subfolder:\n%s", all)
+	// Reported where introduced, not again for the subfolder that inherits
+	// them. The subfolder's own type gets the broken universal fields too,
+	// which is a problem of its own.
+	for _, m := range msgs {
+		if strings.HasPrefix(m, "sub/") && !strings.Contains(m, `of type "sub"`) {
+			t.Fatalf("inherited problems repeated in a subfolder:\n%s", all)
+		}
+	}
+	if !strings.Contains(all, `sub/.corestone/config/entries/types.json: field "priority" of type "sub" uses enumeration "absent"`) {
+		t.Errorf("the subfolder's type inherits the broken universal field:\n%s", all)
 	}
 }
 

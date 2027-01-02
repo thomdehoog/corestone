@@ -43,7 +43,7 @@ func obj(t *testing.T, s string) *ojson.Object {
 
 // linkTypes is the root links/types.json of the test domain.
 const linkTypes = `{"types":[
-	{"id":"verifies","reverseName":"verified by","sourceTypes":["testcase"],"targetTypes":["requirement"],"cardinality":"many-to-one","fields":["coverage"]},
+	{"id":"verifies","reverseName":"verified by","sourceTypes":["testcase"],"targetTypes":["requirement"],"cardinality":"many-to-one"},
 	{"id":"related"}]}`
 
 // seedCommits is the number of commits seed makes (one per file).
@@ -56,15 +56,14 @@ func seed(t *testing.T, f *Foundation) {
 		"transitions":[{"id":"submit","name":"Send to review","from":"open","to":"review"},{"id":"approve","from":"review","to":"done"},
 			{"id":"wave","from":"review","to":"done"},{"id":"reject","from":"review","to":"open"}]}`)
 	put("entries/enums/priority-enum.json", `{"options":[{"value":"low"},{"value":"medium"},{"value":"high"}]}`)
-	put("entries/fields.json", `{"fields":[{"id":"priority","name":"Priority","type":"enum","enum":"priority"},
+	put("entries/requirement-fields.json", `{"fields":[{"id":"priority","name":"Priority","type":"enum","enum":"priority","required":true},
 		{"id":"rationale","type":"multiline"},{"id":"effort","type":"integer"},{"id":"owner","type":"reference"},{"id":"spec","type":"hyperlink"},
 		{"id":"status","name":"Status","type":"workflow","workflow":"dev"}]}`)
 	put("entries/types.json", `{"types":[
-		{"id":"requirement","displayName":"Requirement","hid":{"prefix":"REQ"},
-		 "fields":[{"id":"priority","required":true},"rationale","effort","owner","spec","status"]},
+		{"id":"requirement","displayName":"Requirement","hid":{"prefix":"REQ"}},
 		{"id":"testcase","hid":{"prefix":"TC","digits":3}}]}`)
 	put("documents/types.json", `{"types":[{"id":"spec","hid":{"prefix":"SPEC"}}]}`)
-	put("links/fields.json", `{"fields":[{"id":"coverage","type":"enum","options":[{"value":"full"},{"value":"partial"}]}]}`)
+	put("links/verifies-fields.json", `{"fields":[{"id":"coverage","type":"enum","options":[{"value":"full"},{"value":"partial"}]}]}`)
 	put("links/types.json", linkTypes)
 	put("comments/types.json", `{"types":[{"id":"comment"}]}`)
 }
@@ -376,7 +375,7 @@ func TestLifecycle(t *testing.T) {
 	}
 
 	// move: identity, metadata locality and attachments follow
-	putConfig(t, f, "archive", "entries/types.json", `{"types":[{"id":"requirement","fields":["reason"]}]}`)
+	putConfig(t, f, "archive", "entries/types.json", `{"types":[{"id":"requirement"}]}`)
 	putConfig(t, f, "archive", "entries/fields.json", `{"fields":[{"id":"reason","type":"text"}]}`)
 	mv, err := f.MoveArtifact(ctx, r1.Meta.GUID, "archive/2026")
 	if err != nil {
@@ -649,12 +648,12 @@ func TestConfigFiles(t *testing.T) {
 
 	// A reference to something not written yet is accepted with a warning,
 	// and the warning clears once the definition exists.
-	res := putConfig(t, f, "tasks", "entries/types.json", `{"inheritance":"off","types":[{"id":"task","fields":["size","status"]}]}`)
-	if len(res.Warnings) != 2 || res.Path != "tasks/.corestone/config/entries/types.json" || res.ETag == "" {
+	putConfig(t, f, "tasks", "entries/types.json", `{"inheritance":"off","types":[{"id":"task"}]}`)
+	res := putConfig(t, f, "tasks", "entries/fields.json", `{"fields":[{"id":"size","type":"integer"},{"id":"status","type":"workflow","workflow":"task"}]}`)
+	if len(res.Warnings) != 1 || res.Path != "tasks/.corestone/config/entries/fields.json" || res.ETag == "" {
 		t.Fatalf("write %+v", res)
 	}
-	putConfig(t, f, "tasks", "entries/workflows/task-workflow.json", `{"states":["open","done"],"transitions":[{"id":"finish","from":"open","to":"done"}]}`)
-	if res := putConfig(t, f, "tasks", "entries/fields.json", `{"fields":[{"id":"size","type":"integer"},{"id":"status","type":"workflow","workflow":"task"}]}`); len(res.Warnings) != 0 {
+	if res := putConfig(t, f, "tasks", "entries/workflows/task-workflow.json", `{"states":["open","done"],"transitions":[{"id":"finish","from":"open","to":"done"}]}`); len(res.Warnings) != 0 {
 		t.Fatalf("warnings after completing the configuration: %+v", res.Warnings)
 	}
 	types, err := f.Types(ctx, "tasks/sprint")
@@ -697,15 +696,19 @@ func TestConfigFiles(t *testing.T) {
 	if _, err := f.PutConfig(ctx, "tasks", "entries/fields.json", []byte(`{"fields":[]}`), "stale"); !errors.Is(err, model.ErrPrecondition) {
 		t.Fatalf("stale write: %v", err)
 	}
-	warnings, err := f.DeleteConfig(ctx, "tasks", "entries/fields.json", etag)
-	if err != nil || len(warnings) != 2 || !strings.Contains(warnings[0].Message, `"size"`) || !strings.Contains(warnings[1].Message, `"status"`) {
-		t.Fatalf("delete leaves a dangling field: %+v %v", warnings, err)
+	// Deleting what a field refers to leaves the reference dangling, and is reported.
+	warnings, err := f.DeleteConfig(ctx, "tasks", "entries/workflows/task-workflow.json", "")
+	if err != nil || len(warnings) != 1 || !strings.Contains(warnings[0].Message, `field "status" of type "task" uses workflow "task"`) {
+		t.Fatalf("delete leaves a dangling workflow: %+v %v", warnings, err)
+	}
+	if warnings, err := f.DeleteConfig(ctx, "tasks", "entries/fields.json", etag); err != nil || len(warnings) != 0 {
+		t.Fatalf("delete of the fields: %+v %v", warnings, err)
 	}
 	if _, err := f.DeleteConfig(ctx, "tasks", "entries/fields.json", ""); !errors.Is(err, model.ErrNotFound) {
 		t.Fatalf("second delete: %v", err)
 	}
 	files, err := f.ConfigFiles(ctx, "tasks", false)
-	if err != nil || len(files) != 2 {
+	if err != nil || len(files) != 1 {
 		t.Fatalf("files %+v %v", files, err)
 	}
 }
@@ -748,10 +751,9 @@ func TestEnforcement(t *testing.T) {
 
 	// A field removed from the configuration stays on existing artifacts:
 	// kept unchanged on save, not changeable, removable.
-	putConfig(t, f, "", "entries/types.json", `{"types":[
-		{"id":"requirement","displayName":"Requirement","hid":{"prefix":"REQ"},
-		 "fields":[{"id":"priority","required":true},"rationale","owner","spec","status"]},
-		{"id":"testcase","hid":{"prefix":"TC","digits":3}}]}`)
+	putConfig(t, f, "", "entries/requirement-fields.json", `{"fields":[{"id":"priority","name":"Priority","type":"enum","enum":"priority","required":true},
+		{"id":"rationale","type":"multiline"},{"id":"owner","type":"reference"},{"id":"spec","type":"hyperlink"},
+		{"id":"status","name":"Status","type":"workflow","workflow":"dev"}]}`)
 	if _, err := f.UpdateArtifact(ctx, r.Meta.GUID, "", obj(t, `{"title":"R renamed"}`)); err != nil {
 		t.Fatalf("save with a field no longer defined: %v", err)
 	}
@@ -763,10 +765,9 @@ func TestEnforcement(t *testing.T) {
 	}
 
 	// A field made required later is enforced on the next save.
-	putConfig(t, f, "", "entries/types.json", `{"types":[
-		{"id":"requirement","displayName":"Requirement","hid":{"prefix":"REQ"},
-		 "fields":[{"id":"priority","required":true},{"id":"rationale","required":true},"owner","spec","status"]},
-		{"id":"testcase","hid":{"prefix":"TC","digits":3}}]}`)
+	putConfig(t, f, "", "entries/requirement-fields.json", `{"fields":[{"id":"priority","name":"Priority","type":"enum","enum":"priority","required":true},
+		{"id":"rationale","type":"multiline","required":true},{"id":"owner","type":"reference"},{"id":"spec","type":"hyperlink"},
+		{"id":"status","name":"Status","type":"workflow","workflow":"dev"}]}`)
 	_, err = f.UpdateArtifact(ctx, r.Meta.GUID, "", obj(t, `{"title":"R again"}`))
 	invalid("save without a field made required later", err)
 	if _, err := f.UpdateArtifact(ctx, r.Meta.GUID, "", obj(t, `{"title":"R again","fields":{"rationale":"now given"}}`)); err != nil {

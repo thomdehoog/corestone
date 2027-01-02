@@ -90,9 +90,9 @@ func meta(r resp, key string) string {
 
 func (a *api) seed() {
 	a.ok("PUT", "/api/config?path=entries/workflows/dev-workflow.json", `{"initial":"open","states":["open","review","done"],"transitions":[{"id":"submit","from":"open","to":"review"},{"id":"approve","from":"review","to":"done"}]}`, 200)
-	a.ok("PUT", "/api/config?path=entries/fields.json", `{"fields":[{"id":"priority","type":"enum","options":[{"value":"low"},{"value":"high"}]},{"id":"rationale","type":"multiline"},{"id":"status","type":"workflow","workflow":"dev"}]}`, 200)
+	a.ok("PUT", "/api/config?path=entries/requirement-fields.json", `{"fields":[{"id":"priority","type":"enum","required":true,"options":[{"value":"low"},{"value":"high"}]},{"id":"rationale","type":"multiline"},{"id":"status","type":"workflow","workflow":"dev"}]}`, 200)
 	a.ok("PUT", "/api/config?path=entries/types.json", `{"types":[
-		{"id":"requirement","displayName":"Requirement","hid":{"prefix":"REQ"},"fields":[{"id":"priority","required":true},"rationale","status"]},
+		{"id":"requirement","displayName":"Requirement","hid":{"prefix":"REQ"}},
 		{"id":"testcase","hid":{"prefix":"TC"}}]}`, 200)
 	a.ok("PUT", "/api/config?path=documents/types.json", `{"types":[{"id":"spec"}]}`, 200)
 	a.ok("PUT", "/api/config?path=links/types.json", `{"types":[{"id":"verifies","sourceTypes":["testcase"],"targetTypes":["requirement"],"cardinality":"many-to-many"}]}`, 200)
@@ -109,7 +109,7 @@ func TestRESTLifecycle(t *testing.T) {
 	a.ok("PUT", "/api/config?path=entries/fields.json", `{"fields":[{"id":"x","type":"nope"}]}`, 400)
 	a.ok("PUT", "/api/config?path=entries/types.json", `not json`, 400)
 	a.ok("PUT", "/api/config?scope=..&path=entries/types.json", `{"types":[]}`, 400)
-	cw := a.ok("PUT", "/api/config?scope=lab&path=entries/types.json", `{"types":[{"id":"probe","fields":["missing"]}]}`, 200)
+	cw := a.ok("PUT", "/api/config?scope=lab&path=entries/types.json", `{"types":[{"id":"probe","presentation":{"icon":"missing"}}]}`, 200)
 	if ws := cw.body["warnings"].([]any); len(ws) != 1 || cw.hdr.Get("ETag") == "" {
 		t.Fatalf("config write %s", cw.raw)
 	}
@@ -791,7 +791,7 @@ func TestDynamicEnum(t *testing.T) {
 	a.seed()
 	a.ok("PUT", "/api/config?path=entries/product-fields.json", `{"fields":[{"id":"rank","type":"integer"}]}`, 200)
 	a.ok("PUT", "/api/config?path=entries/types.json", `{"types":[
-		{"id":"requirement","hid":{"prefix":"REQ"},"fields":[{"id":"priority","required":true},"rationale","status"]},
+		{"id":"requirement","hid":{"prefix":"REQ"}},
 		{"id":"testcase","hid":{"prefix":"TC"}},{"id":"product","hid":{"prefix":"P"}}]}`, 200)
 	source := `"source":{"kind":"entry","types":["product"],"sort":["~rank","title"]}`
 	for _, bad := range []string{
@@ -811,7 +811,7 @@ func TestDynamicEnum(t *testing.T) {
 		{"id":"reversed","type":"enum","source":{"kind":"entry","types":["product"],"sort":["~title"]}},
 		{"id":"top","type":"enum","source":{"kind":"entry","types":["product"],"query":"rank:>1 AND folder:products/*"}},
 		{"id":"odd","type":"enum","source":{"kind":"entry","types":["product"],"query":"rank:>1 OR nope:1"}}]}`, 200)
-	a.ok("PUT", "/api/config?path=documents/types.json", `{"types":[{"id":"spec","fields":["product","also","reversed","top","odd"]}]}`, 200)
+	a.ok("PUT", "/api/config?path=documents/types.json", `{"types":[{"id":"spec"}]}`, 200)
 
 	product := func(title string, rank int) string {
 		return meta(a.ok("POST", "/api/entries", fmt.Sprintf(`{"path":"products","type":"product","title":%q,"fields":{"rank":%d}}`, title, rank), 201), "guid")

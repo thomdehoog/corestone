@@ -16,7 +16,7 @@ func TestRichTextFile(t *testing.T) {
 	f := open(t)
 	ctx := context.Background()
 	putConfig(t, f, "", "entries/fields.json", `{"fields":[{"id":"notes","type":"richtext"}]}`)
-	putConfig(t, f, "", "entries/types.json", `{"types":[{"id":"note","fields":["notes"]}]}`)
+	putConfig(t, f, "", "entries/types.json", `{"types":[{"id":"note"}]}`)
 
 	if _, err := f.CreateArtifact(ctx, model.KindEntry, obj(t,
 		`{"path":"n","type":"note","title":"bad","fields":{"notes":[{"text":"x","align":"left"}]}}`)); !errors.Is(err, model.ErrValidation) {
@@ -68,7 +68,7 @@ func TestRichTextItemLinks(t *testing.T) {
 	f := open(t)
 	ctx := context.Background()
 	putConfig(t, f, "", "entries/fields.json", `{"fields":[{"id":"notes","type":"richtext"},{"id":"other","type":"text"}]}`)
-	putConfig(t, f, "", "entries/types.json", `{"types":[{"id":"note","fields":["notes","other"]}]}`)
+	putConfig(t, f, "", "entries/types.json", `{"types":[{"id":"note"}]}`)
 	target := create(t, f, model.KindEntry, `{"path":"n","type":"note","title":"Target"}`)
 	link := func(g string) string {
 		return `{"path":"n","type":"note","title":"Links","fields":{"notes":[{"text":[{"text":"see ","bold":true},{"text":"it","ref":"` + g + `"}]}]}}`
@@ -90,7 +90,7 @@ func TestRichTextTableFile(t *testing.T) {
 	f := open(t)
 	ctx := context.Background()
 	putConfig(t, f, "", "entries/fields.json", `{"fields":[{"id":"notes","type":"richtext"}]}`)
-	putConfig(t, f, "", "entries/types.json", `{"types":[{"id":"note","fields":["notes"]}]}`)
+	putConfig(t, f, "", "entries/types.json", `{"types":[{"id":"note"}]}`)
 	req, err := ojson.ParseBody([]byte(`{"path":"n","type":"note","title":"Table","fields":{"notes":[
 		{"text":"Intro"},
 		{"stripes":"rows","widths":[120,null],"table":[[{"content":"Name","header":true},"Value"],["Pressure",[{"text":[{"text":"16","bold":true}]}]]]}]}}`))

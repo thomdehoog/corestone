@@ -6,7 +6,7 @@ import { navigate } from "./router";
 import { store, type State, toastError } from "./store";
 import { announceName, announceView } from "./ws";
 import { folderCrumbs } from "./components/artifact";
-import { ADMIN_TARGET, iconMarkup, linksFor, loadFrontendLinks } from "./frontends";
+import { ADMIN_TARGET, TARGETS, iconMarkup, linksFor } from "./components/frontend-links";
 import { provideServices } from "./components/services";
 import { services } from "./services";
 import "./sidebar";
@@ -21,6 +21,17 @@ import { StoreController } from "./store-controller";
 
 // Application shell (design guide §7.2): header, navigation sidebar, and
 // the main workspace with the artifact overview above the detail view.
+
+/** Fetches the links to other frontends. Called when the page loads and when the session
+ *  connects again, so a changed definition file shows without a forced reload. */
+function loadFrontendLinks(): void {
+  api.frontends().then((r) => {
+    for (const l of r.links) {
+      if (!TARGETS.includes(l.target)) console.warn(`frontend ${l.frontend}: no place "${l.target}" in this app; the link "${l.label}" is not shown`);
+    }
+    store.set({ frontendLinks: r.links });
+  }).catch(() => store.set({ frontendLinks: [] }));
+}
 
 const DEFAULT_SPLIT = 38, MIN_SPLIT = 12, MAX_SPLIT = 85;
 const DEFAULT_NAV_W = 288, MIN_NAV_W = 180, MAX_NAV_W = 640; // sidebar width, px

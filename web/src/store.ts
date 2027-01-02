@@ -1,5 +1,5 @@
 import type { RepoStatus, View } from "./types";
-import type { FrontendLink } from "./frontends";
+import type { FrontendLink } from "./types";
 import type { PickerOptions } from "./components/picker";
 import type { Kind, Summary, Theme } from "./components/types";
 import { errorText, prefs } from "@corestone/ui";

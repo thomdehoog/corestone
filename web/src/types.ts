@@ -104,3 +104,6 @@ export interface RepoStatus {
 
 export interface Issue { severity: "error" | "warning"; code: string; guid?: string; path?: string; message: string }
 
+
+/** A link to a separate frontend (the admin, a further view) that the user may see (docs/FRONTENDS.md). */
+export type { FrontendLink } from "./components/frontend-links";

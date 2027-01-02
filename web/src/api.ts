@@ -1,5 +1,5 @@
 import type { CommentView, HistoryEntry, Issue, OverlayView, Relationships, RepoStatus, Tree, VersionView, View, WorkflowEval } from "./types";
-import type { FrontendLink } from "./frontends";
+import type { FrontendLink } from "./types";
 import type { Attachment, QueryWarning, Schema, SortLevel, Summary, TableFilter, TableRows, Workflow } from "./components/types";
 import { prefs } from "@corestone/ui";
 

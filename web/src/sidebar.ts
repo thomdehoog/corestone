@@ -9,7 +9,7 @@ import { folderNode, folderTree, loadFolders, type FolderNode } from "./componen
 import { services } from "./services";
 import { displayName, kindPlural } from "./components/artifact";
 import { StoreController } from "./store-controller";
-import { VIEWS_TARGET, linksFor } from "./frontends";
+import { VIEWS_TARGET, linksFor } from "./components/frontend-links";
 
 // Repository navigation (design guide §7.3): subtree toggle, the
 // folder hierarchy below the current folder, and artifacts grouped by schema type.

@@ -585,34 +585,18 @@ func (idx *ConfigIndex) compose(typ string, kind Kind, ch []scoped) (*Schema, []
 		eff.DisplayName = eff.Type
 	}
 	// Every type has the universal fields of its kind, then its own: each
-	// group in file order, folders from the root down. Walking down, an entry
-	// replaces the one it finds under its id and keeps that place; within a
-	// folder the type's own file comes after the universal one, so it wins.
-	// A removal marker takes the id out; a definition further down puts it
-	// back, at the end of its group.
-	var universal, own []string
-	defs := map[string]*Field{}
-	apply := func(group *[]string, f *Field) {
-		if f.Removed {
-			universal, own = without(universal, f.ID), without(own, f.ID)
-			delete(defs, f.ID)
-			return
-		}
-		if defs[f.ID] == nil {
-			*group = append(*group, f.ID)
-		}
-		defs[f.ID] = f
-	}
-	for i := len(ch) - 1; i >= 0; i-- {
-		kc := ch[i].kc
-		for _, id := range kc.sharedIDs {
-			apply(&universal, kc.shared[id])
-		}
-		for _, id := range kc.typeOrder[typ] {
-			apply(&own, kc.typeFields[typ][id])
+	// group in the order its ids were introduced (fieldLayers, Fold).
+	folded, universalFile := fieldLayers(kind, ch, typ)
+	defs := folded.Value
+	var ids, own []string
+	for _, id := range folded.Order {
+		if universalFile[folded.Intro[id]] {
+			ids = append(ids, id)
+		} else {
+			own = append(own, id)
 		}
 	}
-	ids := append(universal, own...)
+	ids = append(ids, own...)
 	// The folders the type comes from: those with an entry for it or with
 	// fields it gets, root first.
 	eff.Sources = nil
@@ -627,7 +611,7 @@ func (idx *ConfigIndex) compose(typ string, kind Kind, ch []scoped) (*Schema, []
 		f := *def
 		f.Options = append([]EnumOption(nil), def.Options...)
 		if f.Type == FieldEnum && f.Enum != "" {
-			e, _ := lookup(ch, typ, f.Enum, func(kc *kindConfig) map[string]*Enum { return kc.enums },
+			e, _, _ := lookup(ch, typ, f.Enum, func(kc *kindConfig) map[string]*Enum { return kc.enums },
 				func(e *Enum) (string, string) { return e.ID, e.Type })
 			if e == nil {
 				problems = append(problems, fmt.Sprintf("field %q of type %q uses enumeration %q, which is not defined", id, typ, f.Enum))
@@ -657,7 +641,7 @@ func without(list []string, id string) []string {
 // lookup finds a definition by constructed file name, nearest folder first;
 // within a folder "<typ>-<id>" before "<id>". Declared ids and types must
 // match the lookup.
-func lookup[T any](ch []scoped, typ, id string, files func(*kindConfig) map[string]T, declared func(T) (string, string)) (T, string) {
+func lookup[T any](ch []scoped, typ, id string, files func(*kindConfig) map[string]T, declared func(T) (string, string)) (T, string, string) {
 	for _, sc := range ch {
 		m := files(sc.kc)
 		for _, name := range []string{typ + "-" + id, id} {
@@ -666,16 +650,72 @@ func lookup[T any](ch []scoped, typ, id string, files func(*kindConfig) map[stri
 				continue
 			}
 			if dID, dType := declared(v); (dID == "" || dID == id) && (dType == "" || dType == typ) {
-				return v, sc.scope
+				return v, sc.scope, name
 			}
 		}
 	}
 	var zero T
-	return zero, ""
+	return zero, "", ""
+}
+
+// kindDir names the configuration directory of a kind.
+func kindDir(kind Kind) string {
+	for _, k := range ConfigKinds {
+		if k.Kind == kind {
+			return k.Dir
+		}
+	}
+	return ""
+}
+
+// fieldLayers folds the fields typ gets on a chain. The levels are the
+// fields files, named by their repository path, from the root down; within
+// a folder the universal file comes before the type's own, so the type's
+// own entry wins. The second result tells which levels are universal files.
+func fieldLayers(kind Kind, ch []scoped, typ string) (*Layered[*Field], map[string]bool) {
+	dir := kindDir(kind)
+	universal := map[string]bool{}
+	var layers []Layer[*Field]
+	add := func(file string, ids []string, defs map[string]*Field) {
+		if len(ids) == 0 {
+			return
+		}
+		l := Layer[*Field]{Level: file}
+		for _, id := range ids {
+			l.Entries = append(l.Entries, LayerEntry[*Field]{ID: id, Value: defs[id], Removed: defs[id].Removed})
+		}
+		layers = append(layers, l)
+	}
+	for i := len(ch) - 1; i >= 0; i-- {
+		kc := ch[i].kc
+		file := ConfigPath(ch[i].scope, dir+"/fields.json")
+		universal[file] = true
+		add(file, kc.sharedIDs, kc.shared)
+		add(ConfigPath(ch[i].scope, dir+"/"+typ+"-fields.json"), kc.typeOrder[typ], kc.typeFields[typ])
+	}
+	return Fold(layers), universal
+}
+
+// typeLayers folds the type entries of a kind on a chain; the levels are
+// the types.json files, named by their repository path.
+func typeLayers(kind Kind, ch []scoped) *Layered[*TypeDef] {
+	dir := kindDir(kind)
+	var layers []Layer[*TypeDef]
+	for i := len(ch) - 1; i >= 0; i-- {
+		if ch[i].kc.types == nil {
+			continue
+		}
+		l := Layer[*TypeDef]{Level: ConfigPath(ch[i].scope, dir+"/types.json")}
+		for _, t := range ch[i].kc.types.Types {
+			l.Entries = append(l.Entries, LayerEntry[*TypeDef]{ID: t.Schema.Type, Value: t, Removed: t.Removed})
+		}
+		layers = append(layers, l)
+	}
+	return Fold(layers)
 }
 
 func workflowDef(ch []scoped, typ, id string) *Workflow {
-	w, scope := lookup(ch, typ, id, func(kc *kindConfig) map[string]*Workflow { return kc.workflows },
+	w, scope, _ := lookup(ch, typ, id, func(kc *kindConfig) map[string]*Workflow { return kc.workflows },
 		func(w *Workflow) (string, string) { return w.ID, w.Type })
 	if w == nil {
 		return nil

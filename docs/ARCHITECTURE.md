@@ -58,6 +58,10 @@ Fuzzed for the fixed-point property.
 - `artifact.go` — the typed view over an artifact document; writes go back into the document so
   unknown properties survive.
 - `overlay.go` — base-chain resolution with cycle and depth detection, per-field origin.
+- `layering.go` — the fold overlays and configuration inheritance share: levels from the root
+  down, a nearer entry replaces the inherited one whole, origin and history per entry, removal.
+- `analysis.go` — the configuration in effect in a folder with the file each entry comes from,
+  what it replaces and what was removed; the shadowing hint for a saved `fields.json`.
 - `content.go` — document block validation, referenced GUIDs, searchable text.
 
 ## internal/scanner — which files matter

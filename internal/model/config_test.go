@@ -459,6 +459,93 @@ func TestRemovalMarkers(t *testing.T) {
 	}
 }
 
+// The analysis tells, for a folder, what is in effect and where each entry
+// comes from: the file providing it, the files it replaces, the removals.
+func TestConfigAnalysis(t *testing.T) {
+	idx := mustIndex(t, map[string]string{
+		"|entries/types.json":                        `{"types":[{"id":"task"},{"id":"bug"}]}`,
+		"|entries/fields.json":                       `{"fields":[{"id":"owner","type":"text"},{"id":"tags","type":"text"}]}`,
+		"|entries/task-fields.json":                  `{"fields":[{"id":"priority","type":"enum","enum":"priority"},{"id":"status","type":"workflow","workflow":"flow"}]}`,
+		"|entries/enums/priority-enum.json":          `{"options":[{"value":"low"}]}`,
+		"|entries/workflows/flow-workflow.json":      `{"states":["open"],"transitions":[]}`,
+		"|comments/types.json":                       `{"types":[{"id":"comment"}]}`,
+		"team|entries/types.json":                    `{"types":[{"id":"bug","type":null},{"id":"task","displayName":"Team task"}]}`,
+		"team|entries/fields.json":                   `{"fields":[{"id":"tags","type":null},{"id":"priority","type":"enum","enum":"priority"},{"id":"owner","type":"multiline"}]}`,
+		"team|entries/enums/task-priority-enum.json": `{"options":[{"value":"urgent"}]}`,
+		"solo|comments/types.json":                   `{"inheritance":"off","types":[{"id":"note"}]}`,
+	})
+	a := idx.Analysis("team/x")
+	if a.Folder != "team/x" || len(a.Kinds) != 4 || a.Kinds[0].Dir != "entries" || a.Kinds[0].InheritanceOff != nil {
+		t.Fatalf("analysis %+v", a)
+	}
+	entries := a.Kinds[0]
+	if len(entries.Types) != 1 || len(entries.RemovedTypes) != 1 {
+		t.Fatalf("types %+v removed %+v", entries.Types, entries.RemovedTypes)
+	}
+	steps := func(o EntryOrigin) string {
+		var parts []string
+		for _, s := range o.History {
+			p := s.Folder + ":" + s.File[strings.LastIndex(s.File, "/")+1:]
+			if s.Removed {
+				p += "(removed)"
+			}
+			parts = append(parts, p)
+		}
+		return o.ID + "@" + o.Folder + " " + strings.Join(parts, " > ")
+	}
+	if got := steps(entries.RemovedTypes[0]); got != "bug@team :types.json > team:types.json(removed)" {
+		t.Errorf("removed type: %s", got)
+	}
+	task := entries.Types[0]
+	if got := steps(task.EntryOrigin); got != "task@team :types.json > team:types.json" || task.File != "team/.corestone/config/entries/types.json" {
+		t.Errorf("task: %s (%s)", got, task.File)
+	}
+	var fields []string
+	for _, f := range task.Fields {
+		s := steps(f.EntryOrigin)
+		if f.Universal {
+			s += " universal"
+		}
+		if f.Enum != nil {
+			s += " enum=" + f.Enum.File
+		}
+		if f.Workflow != nil {
+			s += " workflow=" + f.Workflow.File
+		}
+		fields = append(fields, s)
+	}
+	want := []string{
+		"owner@team :fields.json > team:fields.json universal",
+		// The nearer universal field replaces the type's own from the root and keeps its place.
+		"priority@team :task-fields.json > team:fields.json universal enum=team/.corestone/config/entries/enums/task-priority-enum.json",
+		"status@ :task-fields.json workflow=.corestone/config/entries/workflows/flow-workflow.json",
+	}
+	if strings.Join(fields, "\n") != strings.Join(want, "\n") {
+		t.Errorf("fields:\n%s\nwant:\n%s", strings.Join(fields, "\n"), strings.Join(want, "\n"))
+	}
+	if len(task.RemovedFields) != 1 || steps(task.RemovedFields[0]) != "tags@team :fields.json > team:fields.json(removed)" {
+		t.Errorf("removed fields %+v", task.RemovedFields)
+	}
+	// The same order as the effective schema.
+	if got := fieldIDs(idx.Effective("task", "team/x")); got != "owner,priority,status" {
+		t.Errorf("effective fields %s", got)
+	}
+	if off := idx.Analysis("solo").Kinds[3]; off.InheritanceOff == nil || *off.InheritanceOff != "solo" || len(off.Types) != 1 || off.Types[0].ID != "note" {
+		t.Errorf("cut-off kind %+v", off)
+	}
+
+	// Saving team's fields.json is told what it shadows: priority, not owner
+	// (universal over universal) and not the removal.
+	sh := idx.Shadowing("team", KindEntry)
+	if len(sh) != 1 || sh[0].Path != "team/.corestone/config/entries/fields.json" ||
+		sh[0].Message != `universal field "priority" replaces type-specific definitions from higher up for: task` {
+		t.Errorf("shadowing %+v", sh)
+	}
+	if sh := idx.Shadowing("", KindEntry); len(sh) != 0 {
+		t.Errorf("shadowing at the root %+v", sh)
+	}
+}
+
 func TestConfigDeclaredIdentity(t *testing.T) {
 	idx := mustIndex(t, map[string]string{
 		"|entries/types.json":  `{"types":[{"id":"task"},{"id":"bug"}]}`,

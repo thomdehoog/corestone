@@ -120,6 +120,24 @@ func TestRESTLifecycle(t *testing.T) {
 	a.ok("PUT", "/api/config?scope=lab&path=entries/types.json", `{"types":[]}`, 412, "If-Match", `"deadbeef"`)
 	a.ok("DELETE", "/api/config?scope=lab&path=entries/types.json", "", 200, "If-Match", cw.hdr.Get("ETag"))
 
+	// A universal field that replaces a type's own definition from above is
+	// saved with a hint, and the analysis of the folder tells where each
+	// entry comes from.
+	sw := a.ok("PUT", "/api/config?scope=lab&path=entries/fields.json", `{"fields":[{"id":"rationale","type":"text"},{"id":"status","type":null}]}`, 200)
+	if !strings.Contains(string(sw.raw), `universal field \"rationale\" replaces type-specific definitions from higher up for: requirement`) {
+		t.Fatalf("shadowing hint %s", sw.raw)
+	}
+	analysis := string(a.ok("GET", "/api/config/effective?scope=lab/deep", "", 200).raw)
+	for _, want := range []string{`"folder":"lab/deep"`, `"dir":"entries"`, `"inheritanceOff":null`,
+		`"id":"rationale","file":"lab/.corestone/config/entries/fields.json","folder":"lab","history":[{"file":".corestone/config/entries/requirement-fields.json","folder":""},{"file":"lab/.corestone/config/entries/fields.json","folder":"lab"}],"universal":true`,
+		`"removedFields":[{"id":"status","file":"lab/.corestone/config/entries/fields.json","folder":"lab","history":[{"file":".corestone/config/entries/requirement-fields.json","folder":""},{"file":"lab/.corestone/config/entries/fields.json","folder":"lab","removed":true}]}]`} {
+		if !strings.Contains(analysis, want) {
+			t.Fatalf("analysis lacks %s:\n%s", want, analysis)
+		}
+	}
+	a.ok("GET", "/api/config/effective?scope=..", "", 400)
+	a.ok("DELETE", "/api/config?scope=lab&path=entries/fields.json", "", 200)
+
 	r1 := a.ok("POST", "/api/entries", `{"path":"specs/boot","type":"requirement","title":"Boot fast","fields":{"priority":"high"}}`, 201)
 	g1 := meta(r1, "guid")
 	if meta(r1, "hid") != "REQ-1" || r1.hdr.Get("ETag") == "" || r1.hdr.Get("Location") != "/api/entries/"+g1 {

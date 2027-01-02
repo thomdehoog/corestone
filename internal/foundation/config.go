@@ -18,7 +18,8 @@ type ConfigWrite struct {
 	ETag string `json:"etag"`
 	// Warnings are references in the folder's configuration that do not
 	// resolve yet, such as a field naming an enumeration no file defines,
-	// and removed types that artifacts in the folder still use.
+	// removed types that artifacts in the folder still use, and universal
+	// fields that replace a type's own definition from a folder above.
 	Warnings []model.ConfigProblem `json:"warnings"`
 }
 
@@ -132,7 +133,30 @@ func (f *Foundation) PutConfig(ctx context.Context, scope, rel string, body []by
 			}
 		}
 	}
+	// A universal field that replaces a type's own definition from a folder
+	// above is what the configuration says, and may not be what was meant.
+	if name.Role == model.RoleFields && name.Name == "" {
+		cfg, err := f.DB.Config(ctx)
+		if err != nil {
+			return nil, err
+		}
+		warnings = append(warnings, cfg.Shadowing(scope, name.Kind)...)
+	}
 	return &ConfigWrite{Path: path, ETag: etag, Warnings: warnings}, nil
+}
+
+// ConfigAnalysis resolves the configuration in effect in a folder, with the
+// file each entry comes from, what it replaces and what was removed.
+func (f *Foundation) ConfigAnalysis(ctx context.Context, folder string) (*model.ConfigAnalysis, error) {
+	folder, err := model.CleanFolder(folder)
+	if err != nil {
+		return nil, err
+	}
+	cfg, err := f.DB.Config(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return cfg.Analysis(folder), nil
 }
 
 // configWarnings lists unresolved references reported for files of scope.

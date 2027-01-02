@@ -153,6 +153,7 @@ func (s *Server) routes() {
 
 	// configuration
 	m.HandleFunc("GET /api/config", s.getConfig)
+	m.HandleFunc("GET /api/config/effective", s.configAnalysis)
 	m.HandleFunc("GET /api/icons/{name}", s.icon)
 	m.HandleFunc("PUT /api/config", s.putConfig)
 	m.HandleFunc("DELETE /api/config", s.deleteConfig)
@@ -1203,6 +1204,18 @@ func configOut(files []projection.ConfigRecord) []map[string]any {
 		out = append(out, m)
 	}
 	return out
+}
+
+// configAnalysis answers what configuration is in effect in a folder
+// (?scope=) and where each entry comes from: the file providing it, the
+// files it replaces, and the entries removed on the way down.
+func (s *Server) configAnalysis(w http.ResponseWriter, r *http.Request) {
+	a, err := s.F.ConfigAnalysis(r.Context(), r.URL.Query().Get("scope"))
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, a)
 }
 
 func (s *Server) effectiveSchema(w http.ResponseWriter, r *http.Request) {

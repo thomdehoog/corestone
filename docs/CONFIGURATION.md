@@ -261,6 +261,34 @@ All lookups walk the folder lineage of the artifact, **nearest folder first**, t
   resolution depends on location, a reference can be valid in one folder and dangling in another;
   validation reports such problems per folder.
 
+### Where an entry comes from
+
+`GET /api/config/effective?scope=<folder>` answers what is in effect in a folder and why — the
+same resolution, told with its reasons. For each kind it lists the types in effect and, per type,
+its fields in their order. Every entry carries:
+
+- `file` and `folder`: the configuration file providing the entry in effect;
+- `history`: every file with an entry for the id, from the root down. The last one decides; the
+  ones before it are replaced by it.
+
+Removed entries are listed apart (`removedTypes`, and `removedFields` per type), with the same
+history ending in the removal. A field also says whether it is `universal`, and which file
+provides the enumeration or workflow it names. `inheritanceOff` names the folder that cuts the
+kind off, if any.
+
+```json
+{ "id": "priority", "file": "team/.corestone/config/entries/fields.json", "folder": "team",
+  "history": [ { "file": ".corestone/config/entries/task-fields.json", "folder": "" },
+               { "file": "team/.corestone/config/entries/fields.json", "folder": "team" } ],
+  "universal": true }
+```
+
+**Nearer wins over more specific.** In the example a universal field of `team` replaces the field
+that the root defines for `task` alone. That is the rule, and it can surprise the author of the
+universal field, so saving a `fields.json` answers with a warning naming the types concerned:
+`universal field "priority" replaces type-specific definitions from higher up for: task`. The
+warning belongs to the save; it is not kept as a problem of the repository.
+
 ## 5. Enforcement
 
 The server enforces the effective configuration at the artifact's location:

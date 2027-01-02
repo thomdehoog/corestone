@@ -4,9 +4,12 @@ Corestone can serve further single-page apps from the same process — an admini
 special view — and link to them from the main app, without loading their code into the main app.
 They are declared in a definition file that only the server operator controls.
 
-> Status: the definition file, serving by role and the link list are implemented. Drawing the
-> links in the main app, and limiting a frontend's API calls to its `permissions` and
-> `apiScopes`, follow; until then these two keys are checked for validity only.
+> Status: the definition file, serving by role, the link list and the links in the main app are
+> implemented. A frontend uses the signed-in user's session; its `permissions` and `apiScopes`
+> are checked for validity only and do not limit its API calls yet. Link icons are not drawn yet.
+
+The repository ships one, the plain admin, with a walkthrough for writing your own:
+[plugins/README.md](../plugins/README.md).
 
 ## 1. The definition file
 
@@ -88,7 +91,27 @@ server.
   is sent to the main app to sign in; a signed-in user without the role gets 403.
 - Without sign-in (`-auth none`, for testing only) everybody counts as administrator.
 
-## 5. Trust
+## 5. Where the main app shows the links
+
+| Target | Place |
+|---|---|
+| `cs-ext-admin` | The profile menu (the button with the user's name in the header), after the user's own items. |
+| `cs-ext-views` | The sidebar, between the folders and the types. |
+
+A link appears only while the current folder is inside the frontend's scopes; a place without
+links takes no room. A link whose target the main app does not have is left out, with a warning
+in the browser console. The app fetches the list when it loads and when its connection to the
+server comes back.
+
+Placeholders in `href` are filled in from the current view, URL-encoded:
+
+| Placeholder | Becomes |
+|---|---|
+| `{folder}` | The current folder, as a path without the leading `/`; empty at the root. |
+| `{guid}` | The open artifact; empty when none is open. |
+| `{context}` | A query string of all that is known: `folder`, `guid`, `kind`, `type`, without the keys that have no value. |
+
+## 6. Trust
 
 Frontends are served from the same origin as Corestone, and only the operator adds them. A
 frontend's JavaScript therefore runs with the signed-in user's session in the browser; install

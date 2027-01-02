@@ -89,6 +89,7 @@ jobs:
       - name: Build web client and server
         run: |
           cd web && npm ci --no-audit --no-fund && npm run build && cd ..
+          cd plugins/admin-ui && npm ci --no-audit --no-fund && npm run typecheck && npm run build && cd ../..
           go build -o bin/corestone ./cmd/corestone
         env:
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: 1

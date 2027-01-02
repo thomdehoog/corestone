@@ -8,9 +8,12 @@ import { customElement, property, state } from "lit/decorators.js";
 import type { EnumOption, Kind, QueryWarning, Schema } from "./types";
 import { markIcon } from "./icons";
 import { hidLabel, kindLabel } from "./artifact";
-import { BUILTINS, FIELDS, builtinsOf } from "./builtins";
+import { BUILTINS, FIELDS, GROUPS, builtinsOf, fieldGroup, type Builtin } from "./builtins";
 import "./enum-control";
 import { COMPARES, JOINS, clauseLabel, combine, kindOf, toText, type Clause, type Compare, type Input, type Join, type QueryField, type QuerySource, type Value } from "./query-model";
+
+/** The groups of fields closed in the lists of fields, for the session (all lists share them). */
+const GROUPS_CLOSED = "corestone.query.groups.closed";
 
 const INPUT: Record<string, Input> = {
   enum: "enum", workflow: "enum", boolean: "bool", integer: "number", float: "number", currency: "number",
@@ -26,27 +29,28 @@ const INPUT: Record<string, Input> = {
  */
 export function queryFields(schemas: Schema[], folder: string, type: string, source: QuerySource, kind: Kind | "" = ""): QueryField[] {
   const general = (id: string, name: string, input: Input, more: Partial<QueryField> = {}): QueryField => ({ id, name, input, group: "General", ...more });
+  // a built-in field under its group (builtins.ts)
+  const builtin = (def: Builtin, input: Input, more: Partial<QueryField> = {}) => general(def.query ?? def.name, def.label, input, { group: def.group, ...more });
   const kinds: Kind[] = kind === "link" || kind === "comment" ? [kind] : ["entry", "document"];
   const own = schemas.filter((s) => kinds.includes(s.kind));
   const types = own.map((s) => ({ value: s.type, label: s.displayName ?? s.type }));
   // the artifact at an end: of any kind (a comment may be on a link, a reply on a comment), asked
   // for with the fields of entries and documents, without a picker
   // fields follow the kind asked for there; an end of a link there opens one level deeper
-  const end = (id: string, name: string) => general(id, name, "query", { fields: (k) => [
+  const end = (def: Builtin) => builtin(def, "query", { fields: (k) => [
     general("kind", BUILTINS.kind.label, "enum", { options: (["entry", "document", "link", "comment"] as Kind[]).map((k) => ({ value: k, label: kindLabel[k] })) }),
     ...queryFields(schemas, folder, "", source, k).filter((f) => f.input !== "artifact"),
   ] });
   // the built-in names of the kind that can be asked for (one list with the table columns, builtins.ts)
   const out: QueryField[] = builtinsOf(kind).flatMap((def): QueryField[] => {
     if (def === FIELDS || !def.input) return [];
-    const id = def.query ?? def.name;
     switch (def.name) {
       case "kind": return []; // a table shows one kind (or entries and documents); asked for at an end only
-      case "type": return type || (kind === "comment" && own.length < 2) ? [] : [general(id, def.label, "enum", { options: types })];
-      case "source": case "target": case "subject": return [end(id, def.label)];
-      case "base": return [general(id, def.label, "artifact", { picker: { title: "Based on: choose the base", kinds: ["entry"], query: "NOT ~base:NULL", why: "Only entries that another entry is based on" } })];
-      case "base_of": return [general(id, def.label, "artifact", { picker: { title: "Base of: choose an entry that has a base", kinds: ["entry"], query: "NOT base:NULL", why: "Only entries that have a base" } })];
-      default: return [general(id, def.label, def.input)];
+      case "type": return type || (kind === "comment" && own.length < 2) ? [] : [builtin(def, "enum", { options: types })];
+      case "source": case "target": case "subject": return [end(def)];
+      case "base": return [builtin(def, "artifact", { picker: { title: "Based on: choose the base", kinds: ["entry"], query: "NOT ~base:NULL", why: "Only entries that another entry is based on" } })];
+      case "base_of": return [builtin(def, "artifact", { picker: { title: "Base of: choose an entry that has a base", kinds: ["entry"], query: "NOT base:NULL", why: "Only entries that have a base" } })];
+      default: return [builtin(def, def.input)];
     }
   });
   const taken = new Set(out.map((f) => f.id).concat("type", "kind", "guid", "valid", "source", "target", "subject"));
@@ -55,7 +59,7 @@ export function queryFields(schemas: Schema[], folder: string, type: string, sou
     for (const f of s.fields ?? []) {
       if (taken.has(f.id)) continue;
       taken.add(f.id);
-      const field: QueryField = { id: f.id, name: f.name || f.id, input: INPUT[f.type] ?? "text", group: "Fields" };
+      const field: QueryField = { id: f.id, name: f.name || f.id, input: INPUT[f.type] ?? "text", group: fieldGroup(f.id, own, !kind) };
       if (f.type === "enum" && f.source) {
         // a dynamic enumeration is written as the chosen artifact's HID
         field.load = () => source.enumOptions(s.type, f.id, folder).then((r) => r.map((o) => ({ value: o.hid ?? o.guid, label: hidLabel(o) })));
@@ -302,7 +306,7 @@ export class QueryFieldElement extends LightElement {
 
   /** The field of a criterion, as offered here; a field that is gone keeps what the criterion knows. */
   private fieldOf(c: Clause): QueryField {
-    return this.fields.find((f) => f.id === c.field.id) ?? { ...c.field, group: "Fields" };
+    return this.fields.find((f) => f.id === c.field.id) ?? { ...c.field, group: "Field" };
   }
 
   private draftValue(field: QueryField): Value | null {
@@ -417,7 +421,9 @@ export class QueryFieldElement extends LightElement {
   private fieldList() {
     // a field stays if its name holds what is typed, anywhere in it
     const find = this.find.trim().toLowerCase();
-    const found = this.fields.filter((f) => f.name.toLowerCase().includes(find));
+    // (by their groups, in the order of the groups; within a group as they are offered)
+    const rank = (f: QueryField) => { const i = GROUPS.indexOf(f.group); return i < 0 ? GROUPS.length : i; };
+    const found = this.fields.filter((f) => f.name.toLowerCase().includes(find)).sort((a, b) => rank(a) - rank(b));
     // the list is a menu of @corestone/ui: the arrow keys move through it
     const key = found.map((f) => f.id).join("\n");
     if (this.fieldMenu?.key !== key) {
@@ -426,19 +432,29 @@ export class QueryFieldElement extends LightElement {
       this.fieldMenu = { key, items };
     }
     const items = this.fieldMenu.items;
+    // a group is closed and opened by its heading, like a folder; what is closed is kept for the
+    // session, the same for every list of fields (of each kind, in the picker, at an end). While
+    // a name is typed every group shows what was found.
+    const closed = new Set(find ? [] : prefs.json<string[]>(GROUPS_CLOSED, [], { session: true }));
+    const toggle = (g: string) => {
+      const next = new Set(prefs.json<string[]>(GROUPS_CLOSED, [], { session: true }));
+      if (!next.delete(g)) next.add(g);
+      prefs.setJson(GROUPS_CLOSED, [...next], { session: true });
+      this.requestUpdate();
+    };
+    const open = items.filter((b) => !closed.has(b.dataset.group!));
     return html`
      <div class="menu-like qb-col" data-test="query-fields" role="menu" aria-label="Fields">
       <input type="search" class="qb-find" data-test="query-find" placeholder="Find a field…" aria-label="Find a field" .value=${this.find}
         @input=${(e: Event) => { this.find = (e.target as HTMLInputElement).value; }}
         @keydown=${(e: KeyboardEvent) => {
-          if (e.key === "Enter" && found.length) { e.preventDefault(); this.edit(found[0], null); }
-          if (e.key === "ArrowDown") { e.preventDefault(); items[0]?.focus(); }
+          if (e.key === "Enter" && open.length) { e.preventDefault(); open[0].click(); }
+          if (e.key === "ArrowDown") { e.preventDefault(); open[0]?.focus(); }
         }} />
       ${found.length ? nothing : html`<div class="muted small qb-none">No field with this name.</div>`}
-      ${(["General", "Fields"] as const).map((g) => {
-        const group = items.filter((b) => b.dataset.group === g);
-        return group.length ? html`<div class="group">${g}</div>${group}` : nothing;
-      })}
+      ${[...new Set(found.map((f) => f.group))].map((g) => html`<div class="group qb-group" role="button" tabindex="0" data-test="query-group" aria-expanded=${closed.has(g) ? "false" : "true"}
+        title=${closed.has(g) ? "Show these fields" : "Hide these fields"} @click=${() => toggle(g)}
+        @keydown=${(e: KeyboardEvent) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(g); } }}>${g}</div>${closed.has(g) ? nothing : items.filter((b) => b.dataset.group === g)}`)}
      </div>
      ${this.history.length ? html`<div class="menu-like qb-col qb-history" data-test="query-history">
       <div class="group">History</div>
@@ -477,8 +493,8 @@ export class QueryFieldElement extends LightElement {
             ${i ? html`<button class="qb-join ${c.join.toLowerCase()}" data-test="query-join" title="How the two criteria are joined"
               @click=${(e: Event) => this.show({ kind: "join", index: i }, e.currentTarget as HTMLElement)}>${c.join}</button>` : nothing}
             <span class="qb-clause">
-              <button class="qb-not ${c.not ? "on" : ""}" data-test="query-not" aria-pressed=${c.not ? "true" : "false"} title=${c.not ? "Not: switched on" : "Not: switched off"}
-                @click=${() => this.built(this.clauses.map((x, j) => (j === i ? { ...x, not: !x.not } : x)))}>NOT</button>
+              ${c.not ? html`<button class="qb-not on" data-test="query-not" aria-pressed="true" title="Not: the criterion finds what does not match. A click switches it off; it is switched on where the criterion is changed."
+                @click=${() => this.built(this.clauses.map((x, j) => (j === i ? { ...x, not: false } : x)))}>NOT</button>` : nothing}
               <button class="qb-label" data-test="query-clause" title="Change" @click=${(e: Event) => this.edit(this.fieldOf(c), i, (e.currentTarget as HTMLElement).parentElement)}>${clauseLabel(c)}</button>
               <button class="qb-remove" data-test="query-remove" aria-label="Remove the criterion" title="Remove" @click=${() => this.built(this.clauses.filter((_, j) => j !== i))}>×</button>
             </span>`)}${this.input(true)}</div>

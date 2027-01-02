@@ -307,7 +307,7 @@ test("the document type names the entry types converting makes: one button each,
   const two = `two-${id}`;
   await defineTypes(two, "entries", [
     { id: "note", displayName: "Note", fields: [{ id: "body", name: "Body", type: "richtext" }] },
-    { id: "memo", displayName: "Memo", fields: [{ id: "text", name: "Text", type: "richtext" }] },
+    { id: "memo", displayName: "Memo", fields: [{ id: "wording", name: "Text", type: "richtext" }] },
     { id: "other", displayName: "Other" }]);
   await defineTypes(two, "documents", [{ id: "spec", displayName: "Specification", entryTypes: ["memo", "note"] }]);
   const d = await post("/documents", { path: two, type: "spec", title: `Two ${id}`, content: [{ text: `First ${id}` }, { text: `Second ${id}` }] });

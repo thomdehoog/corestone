@@ -95,8 +95,9 @@ corestone-sidebar { display: flex; flex-direction: column; min-height: 0; min-wi
 .qb-locked { gap: 4px; padding: 2px 6px; color: var(--muted); cursor: help; margin-right: 2px; flex-shrink: 1; min-width: 0; }
 .qb-locked .qb-label { max-width: 200px; }
 .qb-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 260px; }
+/* on a criterion NOT only stands when it is switched on, red and bold; it is switched on in the criterion's editor */
 .qb-not { font-size: 10px; font-weight: 700; letter-spacing: 0.4px; color: var(--muted); opacity: 0.45; border-right: 1px solid var(--border) !important; }
-.qb-not.on { opacity: 1; color: var(--danger); }
+.qb-not.on { opacity: 1; color: var(--danger); font-weight: 800; }
 .qb-head { justify-content: space-between; }
 .qb-not.standalone { border: 1px solid var(--border) !important; border-radius: 6px; background: none; cursor: pointer; padding: 2px 7px; }
 .qb-not.standalone.on { border-color: var(--danger) !important; }
@@ -120,6 +121,12 @@ corestone-sidebar { display: flex; flex-direction: column; min-height: 0; min-wi
 .qb-nested { display: block; position: relative; margin: 4px 0 6px; }
 .qb-pop.qb-two:not([hidden]) { display: flex; flex-direction: row; align-items: flex-start; gap: 8px; padding: 6px; max-width: min(640px, 92vw); }
 .qb-col { display: flex; flex-direction: column; min-width: 200px; }
+/* the heading of a group of fields: closes and opens it, like a folder */
+.ui-pop .qb-group { box-sizing: border-box; cursor: pointer; user-select: none; background: var(--panel-2); border-top: 1px solid var(--border); border-bottom: 1px solid var(--border);
+  font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.6px; color: var(--muted); padding: 5px 10px; margin-top: 2px; }
+.ui-pop .qb-group::before { content: "▾"; display: inline-block; width: 12px; }
+.ui-pop .qb-group[aria-expanded=false]::before { content: "▸"; }
+.ui-pop .qb-group:is(:hover, :focus-visible) { color: var(--text); }
 .qb-history { border-left: 1px solid var(--border); padding-left: 8px; min-width: 220px; max-width: 320px; }
 .qb-kept { display: flex; align-items: center; }
 .qb-kept .item { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

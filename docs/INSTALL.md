@@ -261,7 +261,8 @@ restructuring is restored with `POST /api/repository/maintenance/relocate-metada
   `{"admins": ["<guid>", ...]}`; everyone else is a user. Admins differ only in managing accounts:
   create and delete them (never their own; the commits of a deleted account stay), reset
   passwords and grant or withdraw the admin role, each grant a commit to that
-  file (the last admin cannot be removed). The file cannot be written through the configuration
+  file (the last admin cannot be removed). Only admins change the configuration
+  (`PUT` and `DELETE /api/config`, icons included); every signed-in user reads it. The file cannot be written through the configuration
   API, but whoever can push to the repository can edit it: repository access is admin access.
   On a new server (empty accounts file) the first visitor creates the first account and becomes
   admin. Accounts can also be added on the command line, which a running server picks up:

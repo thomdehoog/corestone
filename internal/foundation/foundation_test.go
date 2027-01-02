@@ -852,3 +852,59 @@ func TestEnforcement(t *testing.T) {
 		t.Fatalf("validation missed the pushed artifact of an undefined type: %+v", issues)
 	}
 }
+
+// Configuration files are stored in one format, whatever layout was sent:
+// a change shows in the history as the lines that changed.
+func TestConfigFilesAreFormatted(t *testing.T) {
+	f := open(t)
+	ctx := context.Background()
+	const want = "{\n  \"types\": [\n    {\n      \"id\": \"note\",\n      \"displayName\": \"Note\"\n    }\n  ]\n}\n"
+	for _, sent := range []string{
+		`{"types":[{"id":"note","displayName":"Note"}]}`,                 // one line: a new file
+		"{\"types\":\n[{\"id\":\"note\",\n\t\"displayName\":\"Note\"}]}", // the sender's own layout over the stored file
+	} {
+		res := putConfig(t, f, "lab", "entries/types.json", sent)
+		data, sha, err := f.ConfigFile(ctx, "lab", "entries/types.json")
+		if err != nil || string(data) != want || sha != res.ETag {
+			t.Fatalf("stored %q (etag %s, answered %s), %v", data, sha, res.ETag, err)
+		}
+	}
+	// A file that came in by a push in another layout is formatted by the next save.
+	putConfig(t, f, "lab", "entries/types.json", `{"types":[{"id":"note","displayName":"Note"},{"id":"memo"}]}`)
+	if data, _, _ := f.ConfigFile(ctx, "lab", "entries/types.json"); !strings.Contains(string(data), "    {\n      \"id\": \"memo\"\n    }\n") {
+		t.Fatalf("stored %q", data)
+	}
+}
+
+// A preview answers what a save would, without writing anything.
+func TestPreviewConfig(t *testing.T) {
+	f := open(t)
+	ctx := context.Background()
+	seed(t, f)
+	before, _, err := f.ConfigFile(ctx, "", "entries/types.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// invalid: the reason a save would give
+	if _, err := f.PreviewConfig(ctx, "lab", "entries/types.json", []byte(`{"types":[{"id":"x","fields":[]}]}`)); !errors.Is(err, model.ErrValidation) {
+		t.Fatalf("an invalid file passed: %v", err)
+	}
+	// valid, with a typo in an icon name and an enumeration nobody defines
+	w, err := f.PreviewConfig(ctx, "lab", "entries/types.json", []byte(`{"types":[{"id":"memo","presentation":{"icon":"no-such-icon"}}]}`))
+	if err != nil || len(w) != 1 || !strings.Contains(w[0].Message, `type "memo" uses icon "no-such-icon", which is not defined`) {
+		t.Fatalf("warnings %+v %v", w, err)
+	}
+	w, err = f.PreviewConfig(ctx, "lab", "entries/memo-fields.json", []byte(`{"fields":[{"id":"tone","name":"Tone","type":"enum","enum":"tone"}]}`))
+	if err != nil || len(w) == 0 {
+		t.Fatalf("warnings %+v %v", w, err)
+	}
+	// a candidate for an existing file replaces it in the check
+	w, err = f.PreviewConfig(ctx, "", "entries/types.json", before)
+	if err != nil || len(w) != 0 {
+		t.Fatalf("the stored file has warnings: %+v %v", w, err)
+	}
+	// nothing was written
+	if _, _, err := f.ConfigFile(ctx, "lab", "entries/types.json"); !errors.Is(err, model.ErrNotFound) {
+		t.Fatalf("the preview wrote a file: %v", err)
+	}
+}

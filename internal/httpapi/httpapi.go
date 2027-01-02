@@ -160,8 +160,9 @@ func (s *Server) routes() {
 	m.HandleFunc("GET /api/config", s.getConfig)
 	m.HandleFunc("GET /api/config/effective", s.configAnalysis)
 	m.HandleFunc("GET /api/icons/{name}", s.icon)
-	m.HandleFunc("PUT /api/config", s.putConfig)
-	m.HandleFunc("DELETE /api/config", s.deleteConfig)
+	m.HandleFunc("POST /api/config/preview", s.previewConfig)
+	m.HandleFunc("PUT /api/config", s.configAdmin(s.putConfig))
+	m.HandleFunc("DELETE /api/config", s.configAdmin(s.deleteConfig))
 	m.HandleFunc("GET /api/schemas/effective", s.effectiveSchema)
 	m.HandleFunc("GET /api/workflows/{id}", s.getWorkflow)
 
@@ -1247,6 +1248,23 @@ func (s *Server) putConfig(w http.ResponseWriter, r *http.Request) {
 	}
 	setETag(w, res.ETag)
 	writeJSON(w, http.StatusOK, res)
+}
+
+// previewConfig checks a candidate configuration file without writing it:
+// refused like a save when invalid, else the warnings a save would answer.
+func (s *Server) previewConfig(w http.ResponseWriter, r *http.Request) {
+	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBody))
+	if err != nil {
+		writeError(w, http.StatusRequestEntityTooLarge, "request body too large")
+		return
+	}
+	q := r.URL.Query()
+	warnings, err := s.F.PreviewConfig(r.Context(), q.Get("scope"), q.Get("path"), data)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"warnings": warnings})
 }
 
 func (s *Server) deleteConfig(w http.ResponseWriter, r *http.Request) {

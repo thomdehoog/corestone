@@ -113,6 +113,12 @@ func TestAuthLocal(t *testing.T) {
 		t.Fatalf("login %s", raw)
 	}
 	bob.ok("GET", "/api/accounts", "", 403)
+	// the configuration is read by everybody and changed by admins only
+	bob.ok("GET", "/api/config?path=entries/types.json", "", 200)
+	bob.ok("GET", "/api/config/effective", "", 200)
+	bob.ok("PUT", "/api/config?path=entries/types.json", `{"types":[{"id":"mine"}]}`, 403)
+	bob.ok("DELETE", "/api/config?path=entries/types.json", "", 403)
+	bob.ok("PUT", "/api/config?path=icons/x.svg", `<svg xmlns="http://www.w3.org/2000/svg"/>`, 403)
 	bob.ok("POST", "/api/accounts", `{"name":"Mallory","email":"m@example.org","password":"x","role":"admin"}`, 403)
 	raw := ada.ok("GET", "/api/accounts", "", 200)
 	if strings.Count(raw, `"guid"`) != 2 || strings.Contains(raw, "pbkdf2") || strings.Count(raw, `"role":"admin"`) != 1 {

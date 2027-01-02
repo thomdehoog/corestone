@@ -370,6 +370,95 @@ func TestUniversalFields(t *testing.T) {
 	}
 }
 
+// A removal marker is an entry with "type": null: it removes the inherited
+// entry of its id for the folder and below, and a folder further down may
+// define the id again.
+func TestRemovalMarkers(t *testing.T) {
+	idx, fileProblems := NewConfigIndex(files(map[string]string{
+		"|entries/types.json":       `{"types":[{"id":"task"},{"id":"bug"}]}`,
+		"|entries/fields.json":      `{"fields":[{"id":"owner","type":"text"},{"id":"tags","type":"text"},{"id":"size","type":"integer"}]}`,
+		"|entries/task-fields.json": `{"fields":[{"id":"due","type":"date"},{"id":"points","type":"integer"}]}`,
+		"|links/types.json":         `{"types":[{"id":"related"}]}`,
+		// team: no bugs, no tags for anybody, no size and no due for tasks.
+		"team|entries/types.json":       `{"types":[{"id":"bug","type":null},{"id":"story"}]}`,
+		"team|entries/fields.json":      `{"fields":[{"id":"tags","type":null},{"id":"sprint","type":"text"}]}`,
+		"team|entries/task-fields.json": `{"fields":[{"id":"size","type":null},{"id":"due","type":null}]}`,
+		// Further down both come back, defined anew.
+		"team/x|entries/types.json":       `{"types":[{"id":"bug","displayName":"Defect"}]}`,
+		"team/x|entries/task-fields.json": `{"fields":[{"id":"tags","type":"enum","options":[{"value":"a"}]},{"id":"due","type":"datetime"}]}`,
+		// Markers that remove nothing.
+		"lab|entries/types.json":       `{"types":[{"id":"ghost","type":null},{"id":"related","type":null}]}`,
+		"lab|entries/fields.json":      `{"fields":[{"id":"nothing","type":null}]}`,
+		"lab|entries/task-fields.json": `{"fields":[{"id":"points","type":null},{"id":"absent","type":null}]}`,
+	}))
+	if len(fileProblems) > 0 {
+		t.Fatalf("file problems %+v", fileProblems)
+	}
+	if got := typeIDs(idx.TypesVisible("")); got != "bug,related,task" {
+		t.Errorf("root types %s", got)
+	}
+	if got := typeIDs(idx.TypesVisible("team/sub")); got != "related,story,task" {
+		t.Errorf("team types %s", got)
+	}
+	if idx.Effective("bug", "team") != nil || idx.Workflow("bug", "any", "team") != nil {
+		t.Error("the removed type still resolves in team")
+	}
+	for at, want := range map[string]string{"": "owner,tags,size,due,points", "team": "owner,sprint,points", "team/x": "owner,sprint,points,tags,due"} {
+		if got := fieldIDs(idx.Effective("task", at)); got != want {
+			t.Errorf("task in %q: %s, want %s", at, got, want)
+		}
+	}
+	// A type's marker removes the field for that type only.
+	if got := fieldIDs(idx.Effective("story", "team")); got != "owner,size,sprint" {
+		t.Errorf("story in team: %s", got)
+	}
+	if f := idx.Effective("task", "team/x").Field("due"); f.Type != FieldDateTime {
+		t.Errorf("due defined anew: %+v", f)
+	}
+	if bug := idx.Effective("bug", "team/x"); bug == nil || bug.DisplayName != "Defect" || fieldIDs(bug) != "owner,size,sprint" {
+		t.Errorf("bug defined anew: %+v", bug)
+	}
+	// The link type of the same id is another kind's: the entries marker does not touch it.
+	if related := idx.Effective("related", "lab"); related == nil || related.Kind != KindLink {
+		t.Errorf("related in lab: %+v", related)
+	}
+	var msgs []string
+	for _, p := range idx.Problems() {
+		msgs = append(msgs, p.Path+": "+p.Message)
+	}
+	all := strings.Join(msgs, "\n")
+	want := []string{
+		`lab/.corestone/config/entries/fields.json: removes field "nothing", which is not inherited here`,
+		`lab/.corestone/config/entries/task-fields.json: removes field "absent", which is not inherited here`,
+		`lab/.corestone/config/entries/types.json: removes type "ghost", which is not inherited here`,
+		`lab/.corestone/config/entries/types.json: removes type "related", which is not inherited here`,
+	}
+	if all != strings.Join(want, "\n") {
+		t.Errorf("problems:\n%s\nwant:\n%s", all, strings.Join(want, "\n"))
+	}
+
+	// Only an explicit null removes, and a marker takes nothing else.
+	for body, want := range map[string]string{
+		`{"fields":[{"id":"a"}]}`:                                      "unknown type",
+		`{"fields":[{"id":"a","type":null,"name":"A"}]}`:               `takes no other property (found "name")`,
+		`{"fields":[{"id":"a","type":null},{"id":"a","type":"text"}]}`: "duplicate field id",
+		`{"fields":[{"id":"title","type":null}]}`:                      "reserved name",
+	} {
+		if _, err := ParseFieldsFile([]byte(body)); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v, want %q", body, err, want)
+		}
+	}
+	for body, want := range map[string]string{
+		`{"types":[{"id":"a","type":null,"displayName":"A"}]}`: `takes no other property (found "displayName")`,
+		`{"types":[{"id":"a","type":"x"}]}`:                    "is not set per type",
+		`{"types":[{"id":"a","type":null},{"id":"a"}]}`:        "defined twice",
+	} {
+		if _, err := ParseTypesFile([]byte(body), KindEntry); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v, want %q", body, err, want)
+		}
+	}
+}
+
 func TestConfigDeclaredIdentity(t *testing.T) {
 	idx := mustIndex(t, map[string]string{
 		"|entries/types.json":  `{"types":[{"id":"task"},{"id":"bug"}]}`,

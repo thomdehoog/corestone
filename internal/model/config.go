@@ -122,6 +122,24 @@ type TypesFile struct {
 // apply to every type, and a type's own fields are in <type>-fields.json.
 type TypeDef struct {
 	Schema *Schema // Type and Kind set, no Fields
+	// Removed marks a removal marker ({"id": ..., "type": null}): the entry
+	// removes the inherited type of its id for the folder and below.
+	Removed bool
+}
+
+// removalMarker reports whether a configuration entry is a removal marker:
+// an explicit "type": null. A marker removes the inherited entry with its
+// id and carries nothing else, so any other property is an error.
+func removalMarker(m map[string]json.RawMessage, what, id string) (bool, error) {
+	if t, ok := m["type"]; !ok || strings.TrimSpace(string(t)) != "null" {
+		return false, nil
+	}
+	for k := range m {
+		if k != "id" && k != "type" {
+			return false, Invalid("%s %q: \"type\": null removes the inherited %s and takes no other property (found %q)", what, id, what, k)
+		}
+	}
+	return true, nil
 }
 
 // typeKeysReserved are set by the layout, not by a type entry.
@@ -155,6 +173,12 @@ func ParseTypesFile(data []byte, kind Kind) (*TypesFile, error) {
 			return nil, Invalid("type %q is defined twice", id)
 		}
 		seen[id] = true
+		if removed, err := removalMarker(m, "type", id); err != nil {
+			return nil, err
+		} else if removed {
+			tf.Types = append(tf.Types, &TypeDef{Schema: &Schema{Type: id, Kind: kind}, Removed: true})
+			continue
+		}
 		for _, k := range typeKeysReserved {
 			if _, ok := m[k]; ok {
 				return nil, Invalid("type %q: %q is not set per type", id, k)
@@ -261,25 +285,44 @@ func ParseIcon(data []byte) error {
 // ParseFieldsFile decodes and validates a fields.json or <type>-fields.json.
 func ParseFieldsFile(data []byte) ([]Field, error) {
 	var raw struct {
-		Fields []Field `json:"fields"`
+		Fields []json.RawMessage `json:"fields"`
 	}
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return nil, Invalid("fields file is not valid JSON: %v", err)
 	}
+	fields := make([]Field, len(raw.Fields))
 	seen := map[string]bool{}
-	for i := range raw.Fields {
-		if err := raw.Fields[i].ValidateDefinition(); err != nil {
+	for i, entry := range raw.Fields {
+		f := &fields[i]
+		if err := json.Unmarshal(entry, f); err != nil {
+			return nil, Invalid("fields file is not valid JSON: %v", err)
+		}
+		var m map[string]json.RawMessage
+		_ = json.Unmarshal(entry, &m)
+		removed, err := removalMarker(m, "field", f.ID)
+		if err != nil {
 			return nil, err
 		}
-		if ReservedFieldID(raw.Fields[i].ID) {
-			return nil, Invalid("%s", fieldIDProblem(raw.Fields[i].ID))
+		if removed {
+			// Only the id counts; it is checked like that of a definition.
+			if problem := fieldIDProblem(f.ID); problem != "" {
+				return nil, Invalid("%s", problem)
+			}
+			*f = Field{ID: f.ID, Removed: true}
+		} else {
+			if err := f.ValidateDefinition(); err != nil {
+				return nil, err
+			}
+			if ReservedFieldID(f.ID) {
+				return nil, Invalid("%s", fieldIDProblem(f.ID))
+			}
 		}
-		if seen[raw.Fields[i].ID] {
-			return nil, Invalid("duplicate field id %q", raw.Fields[i].ID)
+		if seen[f.ID] {
+			return nil, Invalid("duplicate field id %q", f.ID)
 		}
-		seen[raw.Fields[i].ID] = true
+		seen[f.ID] = true
 	}
-	return raw.Fields, nil
+	return fields, nil
 }
 
 // Enum is an enumeration file: the options of enum fields referencing it.
@@ -503,13 +546,22 @@ func (idx *ConfigIndex) IconScope(name, folder string) (string, bool) {
 func (idx *ConfigIndex) kindOf(typ, folder string) (Kind, []scoped, bool) {
 	for _, k := range ConfigKinds {
 		ch := idx.chain(k.Kind, folder)
-		for _, sc := range ch {
-			if sc.kc.typeByID[typ] != nil {
-				return k.Kind, ch, true
-			}
+		if definesIn(ch, typ) {
+			return k.Kind, ch, true
 		}
 	}
 	return "", nil, false
+}
+
+// typeEntry finds the entry for typ that applies on a chain: the nearest
+// one, which may be a removal marker. Nil when no folder has one.
+func typeEntry(ch []scoped, typ string) *TypeDef {
+	for _, sc := range ch {
+		if td := sc.kc.typeByID[typ]; td != nil {
+			return td
+		}
+	}
+	return nil
 }
 
 // Effective resolves the effective schema of typ for an artifact in folder,
@@ -527,36 +579,40 @@ func (idx *ConfigIndex) Effective(typ, folder string) *Schema {
 func (idx *ConfigIndex) compose(typ string, kind Kind, ch []scoped) (*Schema, []string) {
 	// A type entry is replaced whole: the nearest folder defining the type
 	// gives all of its properties, nothing is merged in from above.
-	var eff *Schema
-	for _, sc := range ch {
-		if td := sc.kc.typeByID[typ]; td != nil {
-			eff = td.Schema.clone()
-			break
-		}
-	}
+	eff := typeEntry(ch, typ).Schema.clone()
 	eff.Kind, eff.Fields, eff.Inheritance = kind, nil, ""
 	if eff.DisplayName == "" {
 		eff.DisplayName = eff.Type
 	}
 	// Every type has the universal fields of its kind, then its own: each
-	// group in file order, folders from the root down. An id keeps the place
-	// of its first appearance; fieldDef picks the definition that applies.
-	var ids []string
-	seen := map[string]bool{}
-	add := func(list []string) {
-		for _, id := range list {
-			if !seen[id] {
-				seen[id] = true
-				ids = append(ids, id)
-			}
+	// group in file order, folders from the root down. Walking down, an entry
+	// replaces the one it finds under its id and keeps that place; within a
+	// folder the type's own file comes after the universal one, so it wins.
+	// A removal marker takes the id out; a definition further down puts it
+	// back, at the end of its group.
+	var universal, own []string
+	defs := map[string]*Field{}
+	apply := func(group *[]string, f *Field) {
+		if f.Removed {
+			universal, own = without(universal, f.ID), without(own, f.ID)
+			delete(defs, f.ID)
+			return
+		}
+		if defs[f.ID] == nil {
+			*group = append(*group, f.ID)
+		}
+		defs[f.ID] = f
+	}
+	for i := len(ch) - 1; i >= 0; i-- {
+		kc := ch[i].kc
+		for _, id := range kc.sharedIDs {
+			apply(&universal, kc.shared[id])
+		}
+		for _, id := range kc.typeOrder[typ] {
+			apply(&own, kc.typeFields[typ][id])
 		}
 	}
-	for i := len(ch) - 1; i >= 0; i-- {
-		add(ch[i].kc.sharedIDs)
-	}
-	for i := len(ch) - 1; i >= 0; i-- {
-		add(ch[i].kc.typeOrder[typ])
-	}
+	ids := append(universal, own...)
 	// The folders the type comes from: those with an entry for it or with
 	// fields it gets, root first.
 	eff.Sources = nil
@@ -567,7 +623,7 @@ func (idx *ConfigIndex) compose(typ string, kind Kind, ch []scoped) (*Schema, []
 	}
 	var problems []string
 	for _, id := range ids {
-		def := fieldDef(ch, typ, id)
+		def := defs[id]
 		f := *def
 		f.Options = append([]EnumOption(nil), def.Options...)
 		if f.Type == FieldEnum && f.Enum != "" {
@@ -588,18 +644,14 @@ func (idx *ConfigIndex) compose(typ string, kind Kind, ch []scoped) (*Schema, []
 	return eff, problems
 }
 
-// fieldDef finds a field definition nearest first; within a folder the
-// type's own fields file wins over the shared one.
-func fieldDef(ch []scoped, typ, id string) *Field {
-	for _, sc := range ch {
-		if f := sc.kc.typeFields[typ][id]; f != nil {
-			return f
-		}
-		if f := sc.kc.shared[id]; f != nil {
-			return f
+// without returns list without id.
+func without(list []string, id string) []string {
+	for i, x := range list {
+		if x == id {
+			return append(list[:i:i], list[i+1:]...)
 		}
 	}
-	return nil
+	return list
 }
 
 // lookup finds a definition by constructed file name, nearest folder first;
@@ -712,7 +764,9 @@ func (idx *ConfigIndex) Problems() []ConfigProblem {
 					continue
 				}
 				for _, t := range sc.kc.types.Types {
-					kinds[t.Schema.Type] = appendOnce(kinds[t.Schema.Type], k.Dir)
+					if definesIn(ch, t.Schema.Type) {
+						kinds[t.Schema.Type] = appendOnce(kinds[t.Schema.Type], k.Dir)
+					}
 				}
 			}
 			if local == nil {
@@ -740,8 +794,48 @@ func (idx *ConfigIndex) Problems() []ConfigProblem {
 				}
 			}
 			// Types this folder defines or adds fields to.
+			// Removal markers that remove nothing: what they name may come
+			// later from above, so this is reported, not refused.
+			var above []scoped
+			if len(ch) > 0 && ch[0].kc == local {
+				above = ch[1:]
+			}
+			inherited := func(typ, id string) bool { // a field of id reaches this folder from above
+				for _, sc := range above {
+					if f := sc.kc.shared[id]; f != nil && !f.Removed {
+						return true
+					}
+					for t, m := range sc.kc.typeFields {
+						if f := m[id]; f != nil && !f.Removed && (typ == "" || t == typ) {
+							return true
+						}
+					}
+				}
+				return false
+			}
+			for _, id := range local.sharedIDs {
+				if local.shared[id].Removed && !inherited("", id) {
+					report(ConfigProblem{ConfigPath(scope, k.Dir+"/fields.json"), fmt.Sprintf("removes field %q, which is not inherited here", id)})
+				}
+			}
+			for typ, ids := range local.typeOrder {
+				for _, id := range ids {
+					if f := local.shared[id]; local.typeFields[typ][id].Removed && !inherited(typ, id) && (f == nil || f.Removed) {
+						report(ConfigProblem{ConfigPath(scope, k.Dir+"/"+typ+"-fields.json"), fmt.Sprintf("removes field %q, which is not inherited here", id)})
+					}
+				}
+			}
 			var types []string
-			for id := range local.typeByID {
+			for id, td := range local.typeByID {
+				if td.Removed {
+					if !definesIn(above, id) {
+						report(ConfigProblem{ConfigPath(scope, k.Dir+"/types.json"), fmt.Sprintf("removes type %q, which is not inherited here", id)})
+					}
+					if local.typeOrder[id] != nil {
+						report(ConfigProblem{ConfigPath(scope, k.Dir+"/"+id+"-fields.json"), fmt.Sprintf("fields for type %q, which is not defined here", id)})
+					}
+					continue
+				}
 				types = append(types, id)
 				localDir[id] = k.Dir
 			}
@@ -755,7 +849,7 @@ func (idx *ConfigIndex) Problems() []ConfigProblem {
 			if len(local.sharedIDs) > 0 {
 				for _, sc := range ch {
 					for id := range sc.kc.typeByID {
-						if local.typeByID[id] == nil && local.typeOrder[id] == nil && !universal[id] {
+						if local.typeByID[id] == nil && local.typeOrder[id] == nil && !universal[id] && definesIn(ch, id) {
 							universal[id] = true
 							types = append(types, id)
 						}
@@ -807,13 +901,11 @@ func (idx *ConfigIndex) Problems() []ConfigProblem {
 	return out
 }
 
+// definesIn reports whether typ is defined on a chain: its nearest entry is
+// a definition, not a removal marker.
 func definesIn(ch []scoped, typ string) bool {
-	for _, sc := range ch {
-		if sc.kc.typeByID[typ] != nil {
-			return true
-		}
-	}
-	return false
+	td := typeEntry(ch, typ)
+	return td != nil && !td.Removed
 }
 
 func appendOnce(list []string, s string) []string {

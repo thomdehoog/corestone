@@ -713,6 +713,45 @@ func TestConfigFiles(t *testing.T) {
 	}
 }
 
+// Removal markers ("type": null) take an inherited type or field out of a
+// folder: saving warns about artifacts that still use a removed type, and the
+// type can no longer be created there.
+func TestRemovalMarkersOnSave(t *testing.T) {
+	f := open(t)
+	ctx := context.Background()
+	seed(t, f)
+	create(t, f, model.KindEntry, `{"path":"lab/a","type":"testcase","title":"T"}`)
+	r := create(t, f, model.KindEntry, `{"path":"lab","type":"requirement","title":"R","fields":{"priority":"low","effort":3}}`)
+
+	res := putConfig(t, f, "lab", "entries/types.json", `{"types":[{"id":"testcase","type":null}]}`)
+	if len(res.Warnings) != 1 || !strings.Contains(res.Warnings[0].Message, `type "testcase" is removed here, but 1 artifact(s)`) {
+		t.Fatalf("warnings %+v", res.Warnings)
+	}
+	if _, err := f.CreateArtifact(ctx, model.KindEntry, obj(t, `{"path":"lab/b","type":"testcase","title":"T2"}`)); !errors.Is(err, model.ErrValidation) {
+		t.Fatalf("a removed type was created: %v", err)
+	}
+	create(t, f, model.KindEntry, `{"path":"other","type":"testcase","title":"T3"}`)
+
+	// A removed field is no longer part of the type there: the required
+	// priority is not asked for, and the stored value stays in the artifact.
+	if res := putConfig(t, f, "lab", "entries/requirement-fields.json", `{"fields":[{"id":"priority","type":null}]}`); len(res.Warnings) != 0 {
+		t.Fatalf("warnings %+v", res.Warnings)
+	}
+	s, err := f.EffectiveSchema(ctx, "requirement", "lab")
+	if err != nil || s.Field("priority") != nil || s.Field("effort") == nil {
+		t.Fatalf("schema in lab: %+v %v", s, err)
+	}
+	create(t, f, model.KindEntry, `{"path":"lab","type":"requirement","title":"R2"}`)
+	if got, err := f.Get(ctx, r.Meta.GUID); err != nil || got.Data.Object("fields").String("priority") != "low" {
+		t.Fatalf("the stored value of a removed field: %+v %v", got, err)
+	}
+	// A marker that removes nothing is saved with a warning.
+	if res := putConfig(t, f, "lab", "entries/fields.json", `{"fields":[{"id":"nothing","type":null}]}`); len(res.Warnings) != 1 ||
+		!strings.Contains(res.Warnings[0].Message, `removes field "nothing", which is not inherited here`) {
+		t.Fatalf("warnings %+v", res.Warnings)
+	}
+}
+
 func TestEnforcement(t *testing.T) {
 	f := open(t)
 	ctx := context.Background()

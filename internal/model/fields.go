@@ -127,9 +127,13 @@ func (s *EnumSource) Allows(kind Kind, typ string) bool {
 
 // Field is a schema field definition.
 type Field struct {
-	ID           string         `json:"id"`
-	Name         string         `json:"name,omitempty"`
-	Type         FieldType      `json:"type"`
+	ID   string    `json:"id"`
+	Name string    `json:"name,omitempty"`
+	Type FieldType `json:"type"`
+	// Removed marks a removal marker of a fields file ({"id": ..., "type":
+	// null}): the entry removes the inherited field of its id and defines
+	// nothing. It never reaches an effective schema.
+	Removed      bool           `json:"-"`
 	Multiple     bool           `json:"multiple,omitempty"`
 	Required     bool           `json:"required,omitempty"`
 	Options      []EnumOption   `json:"options,omitempty"`

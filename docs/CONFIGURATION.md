@@ -95,6 +95,30 @@ is a property of the field, so one enumeration can back both:
   universal field for that type, as a whole. This is how a field becomes `required` for one type
   only: a complete copy of it with `"required": true`.
 
+**Removing what is inherited** — types and fields accumulate along the folders, so a folder can
+take one out again. A removal is an entry like any other, with `"type": null`:
+
+```json
+{ "types":  [ { "id": "bug",  "type": null } ] }
+{ "fields": [ { "id": "tags", "type": null } ] }
+```
+
+- In `types.json`: the inherited type is not available in this folder and below.
+- In `fields.json`: the inherited field is gone for every type of the kind, in this folder and
+  below.
+- In `<type_id>-fields.json`: the field is gone for that type only — also a universal field of
+  the same folder.
+- A folder further down may define the id again; for it the removal is just the inherited state
+  it replaces.
+- Only an explicit `null` removes: an entry without `type` stays an error. A removal takes no
+  other property.
+- A removal that finds nothing to remove is saved and reported as a warning, since what it names
+  may be added above later.
+- Removing a type that artifacts still use is allowed; the save answers with a warning that counts
+  them. They stay in the repository and are reported as artifacts of an undefined type.
+- Enumerations and workflows have no removal: they are reached only through a field, and the
+  nearest file replaces an inherited one whole. Remove or redefine the field instead.
+
 A **dynamic enumeration** offers artifacts instead of a fixed list. It has a `source` in place of
 options:
 
@@ -220,10 +244,12 @@ All lookups walk the folder lineage of the artifact, **nearest folder first**, t
   the same type id, the nearest entry gives all of the type's properties (`displayName`, `hid`,
   `presentation`, a link type's endpoints, …) and nothing is merged in from above. To change one
   property of an inherited type in a folder, copy the complete entry there and change the copy.
-  Fields do not belong to the entry and keep accumulating (next point).
+  Fields do not belong to the entry and keep accumulating (next point). An entry with
+  `"type": null` removes the inherited type (§2).
 - **Fields of a type** are the universal fields of its kind and the type's own, from every folder
   on the lineage (§2). A definition replaces another with the same id as a whole: the nearer
-  folder wins; within one folder `<type_id>-fields.json` wins over `fields.json`.
+  folder wins; within one folder `<type_id>-fields.json` wins over `fields.json`. The same order
+  applies to removals (`"type": null`, §2): a removal is the nearer entry that wins.
 - **Enumerations and workflows** referenced by id: in each folder, `<type_id>-<id>` first, then
   the shared `<id>`; the first folder on the lineage that has either wins.
 - **Icons** resolve by name from the artifact's folder, nearest folder first, so any folder can add

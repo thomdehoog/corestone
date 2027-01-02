@@ -17,7 +17,8 @@ type ConfigWrite struct {
 	Path string `json:"path"`
 	ETag string `json:"etag"`
 	// Warnings are references in the folder's configuration that do not
-	// resolve yet, such as fields named by types.json but not defined.
+	// resolve yet, such as a field naming an enumeration no file defines,
+	// and removed types that artifacts in the folder still use.
 	Warnings []model.ConfigProblem `json:"warnings"`
 }
 
@@ -65,7 +66,7 @@ func (f *Foundation) PutConfig(ctx context.Context, scope, rel string, body []by
 	if err != nil {
 		return nil, err
 	}
-	name, _, err := model.ParseConfigFile(rel, body)
+	name, parsed, err := model.ParseConfigFile(rel, body)
 	if err != nil {
 		return nil, err
 	}
@@ -111,6 +112,25 @@ func (f *Foundation) PutConfig(ctx context.Context, scope, rel string, body []by
 	warnings, err := f.configWarnings(ctx, scope)
 	if err != nil {
 		return nil, err
+	}
+	// Removing a type that artifacts still use is allowed, and said: they
+	// stay in the repository, but their type is not defined there any more.
+	if tf, ok := parsed.(*model.TypesFile); ok {
+		var inUse map[string]map[string]int
+		for _, t := range tf.Types {
+			if !t.Removed {
+				continue
+			}
+			if inUse == nil {
+				if inUse, err = f.DB.TypesInUse(ctx, scope); err != nil {
+					return nil, err
+				}
+			}
+			if n := inUse[string(name.Kind)][t.Schema.Type]; n > 0 {
+				warnings = append(warnings, model.ConfigProblem{Path: path,
+					Message: fmt.Sprintf("type %q is removed here, but %d artifact(s) in this folder and below still use it", t.Schema.Type, n)})
+			}
+		}
 	}
 	return &ConfigWrite{Path: path, ETag: etag, Warnings: warnings}, nil
 }

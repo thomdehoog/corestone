@@ -229,91 +229,35 @@ func AllowsEndpoint(allowed []string, kind Kind, typ string) bool {
 	return false
 }
 
-// ScopedSchema is a definition together with the folder that owns it.
-type ScopedSchema struct {
-	Scope  string
-	Schema *Schema
-}
-
-// Compose builds the effective schema for a type from the definitions found
-// along the lineage root → folder (design guide §4.3–§4.4): every matching
-// definition contributes; the nearer definition wins per property; fields
-// and relationships merge by id with complete replacement; a definition
-// with inheritance "off" discards everything above it. defs must be ordered
-// root first. Returns nil when no definition matches.
-func Compose(defs []ScopedSchema) *Schema {
-	if len(defs) == 0 {
-		return nil
+// clone copies a definition so that the copy can be changed freely.
+func (s *Schema) clone() *Schema {
+	c := *s
+	if s.HID != nil {
+		h := *s.HID
+		c.HID = &h
 	}
-	start := 0
-	for i := range defs {
-		if defs[i].Schema.Inheritance == "off" {
-			start = i
+	c.Fields = append([]Field(nil), s.Fields...)
+	c.Sources = append([]string(nil), s.Sources...)
+	if s.SourceTypes != nil {
+		c.SourceTypes = append([]string{}, s.SourceTypes...)
+	}
+	if s.TargetTypes != nil {
+		c.TargetTypes = append([]string{}, s.TargetTypes...)
+	}
+	if s.EntryTypes != nil {
+		c.EntryTypes = append([]string{}, s.EntryTypes...)
+	}
+	if s.Presentation != nil {
+		c.Presentation = make(map[string]any, len(s.Presentation))
+		for k, v := range s.Presentation {
+			c.Presentation[k] = v
 		}
 	}
-	defs = defs[start:]
-	eff := &Schema{Type: defs[0].Schema.Type, Kind: defs[0].Schema.Kind}
-	for _, d := range defs {
-		s := d.Schema
-		eff.Sources = append(eff.Sources, d.Scope)
-		if s.Kind != "" {
-			eff.Kind = s.Kind
-		}
-		if s.DisplayName != "" {
-			eff.DisplayName = s.DisplayName
-		}
-		if s.Description != "" {
-			eff.Description = s.Description
-		}
-		if s.HID != nil {
-			h := *s.HID
-			eff.HID = &h
-		}
-		for _, f := range s.Fields {
-			replaced := false
-			for i := range eff.Fields {
-				if eff.Fields[i].ID == f.ID {
-					eff.Fields[i] = f
-					replaced = true
-					break
-				}
-			}
-			if !replaced {
-				eff.Fields = append(eff.Fields, f)
-			}
-		}
-		if s.SourceTypes != nil {
-			eff.SourceTypes = append([]string(nil), s.SourceTypes...)
-		}
-		if s.TargetTypes != nil {
-			eff.TargetTypes = append([]string(nil), s.TargetTypes...)
-		}
-		if s.Cardinality != "" {
-			eff.Cardinality = s.Cardinality
-		}
-		if s.ReverseName != "" {
-			eff.ReverseName = s.ReverseName
-		}
-		if s.EntryTypes != nil {
-			eff.EntryTypes = append([]string(nil), s.EntryTypes...)
-		}
-		if len(s.Presentation) > 0 {
-			if eff.Presentation == nil {
-				eff.Presentation = map[string]any{}
-			}
-			for k, v := range s.Presentation {
-				eff.Presentation[k] = v
-			}
-		}
+	if s.Extra != nil {
+		c.Extra = make(map[string]any, len(s.Extra))
 		for k, v := range s.Extra {
-			if eff.Extra == nil {
-				eff.Extra = map[string]any{}
-			}
-			eff.Extra[k] = v
+			c.Extra[k] = v
 		}
 	}
-	if eff.DisplayName == "" {
-		eff.DisplayName = eff.Type
-	}
-	return eff
+	return &c
 }

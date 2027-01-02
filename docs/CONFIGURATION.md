@@ -216,8 +216,11 @@ All lookups walk the folder lineage of the artifact, **nearest folder first**, t
   is visible there. There are no built-in types: without a comment type, a folder has no comments;
   without a link type, no links — the same for entries and documents.
 - **Types.** The types visible in a folder are those of every `types.json` of the kind on the
-  lineage, up to the cut-off. A type defined at several levels composes as today: the nearer
-  definition wins per property.
+  lineage, up to the cut-off. A type entry is replaced **whole**: where several levels define
+  the same type id, the nearest entry gives all of the type's properties (`displayName`, `hid`,
+  `presentation`, a link type's endpoints, …) and nothing is merged in from above. To change one
+  property of an inherited type in a folder, copy the complete entry there and change the copy.
+  Fields do not belong to the entry and keep accumulating (next point).
 - **Fields of a type** are the universal fields of its kind and the type's own, from every folder
   on the lineage (§2). A definition replaces another with the same id as a whole: the nearer
   folder wins; within one folder `<type_id>-fields.json` wins over `fields.json`.

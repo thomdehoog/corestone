@@ -525,16 +525,19 @@ func (idx *ConfigIndex) Effective(typ, folder string) *Schema {
 }
 
 func (idx *ConfigIndex) compose(typ string, kind Kind, ch []scoped) (*Schema, []string) {
-	var defs []ScopedSchema
-	for i := len(ch) - 1; i >= 0; i-- {
-		if td := ch[i].kc.typeByID[typ]; td != nil {
-			s := *td.Schema
-			s.Fields, s.Inheritance = nil, ""
-			defs = append(defs, ScopedSchema{Scope: ch[i].scope, Schema: &s})
+	// A type entry is replaced whole: the nearest folder defining the type
+	// gives all of its properties, nothing is merged in from above.
+	var eff *Schema
+	for _, sc := range ch {
+		if td := sc.kc.typeByID[typ]; td != nil {
+			eff = td.Schema.clone()
+			break
 		}
 	}
-	eff := Compose(defs)
-	eff.Kind = kind
+	eff.Kind, eff.Fields, eff.Inheritance = kind, nil, ""
+	if eff.DisplayName == "" {
+		eff.DisplayName = eff.Type
+	}
 	// Every type has the universal fields of its kind, then its own: each
 	// group in file order, folders from the root down. An id keeps the place
 	// of its first appearance; fieldDef picks the definition that applies.

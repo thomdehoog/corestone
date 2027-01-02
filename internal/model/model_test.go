@@ -73,9 +73,15 @@ func TestSchemaComposition(t *testing.T) {
 	with("teams/a", team)
 	idx := mustIndex(t, base)
 
+	// A type entry is replaced whole: the team's entry sets an icon only, so
+	// below it the type has no name, HID, colour or extra property from the root.
 	eff := idx.Effective("req", "teams/a/sub")
-	if eff == nil || eff.DisplayName != "Requirement" || eff.HID.Prefix != "REQ" {
+	if eff == nil || eff.DisplayName != "req" || eff.HID != nil {
 		t.Fatalf("effective %+v", eff)
+	}
+	root := idx.Effective("req", "")
+	if root.DisplayName != "Requirement" || root.HID.Prefix != "REQ" || root.Presentation["icon"] != "a" || root.Presentation["color"] != "red" {
+		t.Fatalf("root entry %+v", root)
 	}
 	if ids := fieldIDs(eff); ids != "prio,owner,status,cost,release" {
 		t.Fatalf("field order/merge: %s", ids)
@@ -86,17 +92,17 @@ func TestSchemaComposition(t *testing.T) {
 	if wf := eff.WorkflowFields(); len(wf) != 2 || wf[0].ID != "status" || wf[0].Workflow != "dev" || wf[1].ID != "release" || wf[1].Workflow != "publish" {
 		t.Fatalf("workflow fields %+v", wf)
 	}
-	if eff.Presentation["icon"] != "b" || eff.Presentation["color"] != "red" {
-		t.Fatal("presentation merge")
+	if eff.Presentation["icon"] != "b" || eff.Presentation["color"] != nil || eff.Extra["x-custom"] != nil {
+		t.Fatalf("the nearer entry must replace the root's as a whole: %+v %+v", eff.Presentation, eff.Extra)
 	}
-	if eff.Extra["x-custom"] == nil {
+	if root.Extra["x-custom"] == nil {
 		t.Fatal("extra properties must pass through")
 	}
 	if len(eff.Sources) != 2 {
 		t.Fatalf("sources %v", eff.Sources)
 	}
 	// Root scope sees only the root definition.
-	if r := idx.Effective("req", ""); fieldIDs(r) != "prio,owner,status" {
+	if fieldIDs(root) != "prio,owner,status" {
 		t.Fatal("root leaks subtree definitions")
 	}
 	// A kind's inheritance switch severs everything above.
@@ -112,7 +118,7 @@ func TestSchemaComposition(t *testing.T) {
 	if idx.Effective("nope", "") != nil {
 		t.Fatal("unknown type must resolve to nil")
 	}
-	b, _ := json.Marshal(eff)
+	b, _ := json.Marshal(root)
 	if !strings.Contains(string(b), `"x-custom":1`) {
 		t.Fatalf("marshal lost extras: %s", b)
 	}

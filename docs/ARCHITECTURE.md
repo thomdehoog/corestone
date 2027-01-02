@@ -52,8 +52,8 @@ Fuzzed for the fixed-point property.
   `ConfigIndex` that resolves them for a folder — nearest folder first, a per-kind inheritance
   switch, type-specific before shared definitions — into effective schemas, visible types, allowed
   link types and workflows; `Problems` reports references that do not resolve.
-- `schema.go` — the effective schema of a type and `Compose`, which merges a type's definitions from
-  the root down (nearest wins per property).
+- `schema.go` — the effective schema of a type: its properties come whole from the nearest folder
+  that defines the type, its fields from every folder on the lineage (`ConfigIndex` in `config.go`).
 - `workflow.go` — definitions and transition lookup.
 - `artifact.go` — the typed view over an artifact document; writes go back into the document so
   unknown properties survive.

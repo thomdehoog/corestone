@@ -160,6 +160,7 @@ func (s *Server) routes() {
 	m.HandleFunc("GET /api/config", s.getConfig)
 	m.HandleFunc("GET /api/config/effective", s.configAnalysis)
 	m.HandleFunc("GET /api/icons/{name}", s.icon)
+	m.HandleFunc("GET /api/config/schema", s.configSchema)
 	m.HandleFunc("POST /api/config/preview", s.previewConfig)
 	m.HandleFunc("PUT /api/config", s.configAdmin(s.putConfig))
 	m.HandleFunc("DELETE /api/config", s.configAdmin(s.deleteConfig))
@@ -1248,6 +1249,26 @@ func (s *Server) putConfig(w http.ResponseWriter, r *http.Request) {
 	}
 	setETag(w, res.ETag)
 	writeJSON(w, http.StatusOK, res)
+}
+
+// configSchema answers the JSON Schema of the configuration file of a path
+// (?path=entries/types.json): its keys with their meaning, generated from
+// the definitions the server parses the files with.
+func (s *Server) configSchema(w http.ResponseWriter, r *http.Request) {
+	rel := r.URL.Query().Get("path")
+	n, ok := model.ClassifyConfig(rel)
+	if !ok {
+		writeError(w, http.StatusBadRequest, "not a configuration file: "+rel)
+		return
+	}
+	schema, ok := model.ConfigSchema(n)
+	if !ok {
+		writeError(w, http.StatusNotFound, "no schema: "+rel+" is not a JSON file")
+		return
+	}
+	w.Header().Set("Content-Type", "application/schema+json")
+	w.Header().Set("Cache-Control", "no-cache")
+	_, _ = w.Write(ojson.MustEncode(schema, ojson.DefaultStyle))
 }
 
 // previewConfig checks a candidate configuration file without writing it:

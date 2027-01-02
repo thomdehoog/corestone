@@ -88,8 +88,41 @@ main { overflow: auto; padding: 14px 16px; display: flex; flex-direction: column
 .warnings li::before { content: "⚠ "; }
 .warnings .path { font-family: ui-monospace, monospace; font-size: 12px; }
 
-.editor { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
-.editor h2 { margin: 0; font: 600 14px ui-monospace, monospace; }
+/* the editor, and the help beside it */
+.editor { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; display: grid; grid-template-columns: minmax(0, 1fr) 360px; align-items: start; }
+.editor.help-closed { grid-template-columns: minmax(0, 1fr) auto; }
+.edit { padding: 12px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+
+.help { align-self: stretch; border-left: 1px solid var(--border); background: var(--panel-2); border-radius: 0 8px 8px 0; min-width: 0; display: flex; flex-direction: column; }
+.help-toggle { border: 0; background: none; cursor: pointer; text-align: left; padding: 8px 12px; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.6px; color: var(--muted); }
+.help-toggle:is(:hover, :focus-visible) { color: var(--text); }
+.help-toggle::before { content: "▾"; display: inline-block; width: 12px; }
+.help-toggle[aria-expanded=false]::before { content: "▸"; }
+.help-closed .help-toggle { writing-mode: vertical-rl; padding: 12px 6px; }
+.help-body { padding: 0 12px 12px; overflow-y: auto; max-height: 62vh; font-size: 13px; }
+.help h3 { display: flex; align-items: center; justify-content: space-between; margin: 12px 0 4px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.6px; color: var(--muted); }
+.help h3:first-child { margin-top: 0; }
+.help .entry { padding: 4px 0; border-top: 1px solid var(--border); }
+.help .keys > .entry:first-child { border-top: 0; }
+.help summary, .help .line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
+.help summary { cursor: pointer; list-style: none; }
+.help summary::before { content: "▸"; color: var(--muted); width: 10px; margin-left: -2px; }
+.help details[open] > summary::before { content: "▾"; }
+.help .line { padding-left: 16px; }
+.help .key { font: 600 13px ui-monospace, monospace; }
+.help .kind { color: var(--muted); font-size: 12px; }
+.help .required { display: inline-grid; place-items: center; align-self: center; width: 15px; height: 15px; border-radius: 50%; background: var(--bad); color: var(--panel); }
+.help .desc { margin: 2px 0 2px 16px; color: var(--text); }
+.help .keys .keys, .help .values, .help .form { margin: 4px 0 4px 16px; }
+.help .form { border-left: 2px solid var(--border); padding-left: 8px; }
+.help .form-title { font-weight: 600; margin-top: 4px; }
+.help .form .desc { margin-left: 0; }
+.help .values { display: grid; grid-template-columns: auto 1fr; gap: 1px 10px; }
+.help .values dt { font: 12px ui-monospace, monospace; }
+.help .values dd { margin: 0; color: var(--muted); font-size: 12px; }
+.help .example { margin: 0; padding: 8px; overflow: auto; background: var(--panel); border: 1px solid var(--border); border-radius: 6px; font: 12px/1.45 ui-monospace, monospace; }
+.help .copy { border: 1px solid var(--border); background: var(--panel); border-radius: 5px; padding: 0 8px; cursor: pointer; font-size: 11px; text-transform: none; letter-spacing: 0; }
+.edit h2 { margin: 0; font: 600 14px ui-monospace, monospace; }
 .about, .hint { margin: 0; color: var(--muted); }
 .text { width: 100%; min-height: 38vh; resize: vertical; padding: 10px; color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: 6px;
   font: 13px/1.5 ui-monospace, monospace; tab-size: 2; white-space: pre; }

@@ -1,0 +1,283 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "<kind>/fields.json",
+  "type": "object",
+  "properties": {
+    "fields": {
+      "description": "The fields of every type of the kind in this folder and below, in the order they are shown. A field of an id the folders above define replaces that one as a whole.",
+      "type": "array",
+      "items": {
+        "anyOf": [
+          {
+            "title": "A field",
+            "type": "object",
+            "properties": {
+              "id": {
+                "description": "The key the value is stored under. 1 to 64 characters, without spaces, \"/\" and \".\".",
+                "type": "string"
+              },
+              "name": {
+                "description": "The label shown to users. Default: the id.",
+                "type": "string"
+              },
+              "type": {
+                "description": "What kind of value the field holds.",
+                "type": "string",
+                "enum": [
+                  "hid",
+                  "boolean",
+                  "integer",
+                  "float",
+                  "currency",
+                  "date",
+                  "time",
+                  "datetime",
+                  "text",
+                  "multiline",
+                  "richtext",
+                  "enum",
+                  "hyperlink",
+                  "reference",
+                  "references",
+                  "attachment",
+                  "json",
+                  "workflow"
+                ],
+                "enumDescriptions": [
+                  "A readable id, such as REQ-12.",
+                  "Yes or no.",
+                  "A whole number.",
+                  "A number with decimals.",
+                  "An amount of money; \"currency\" gives the ISO code.",
+                  "A day.",
+                  "A time of day.",
+                  "A day and time.",
+                  "One line of text.",
+                  "Plain text over several lines.",
+                  "Formatted text: headings, lists, tables, images, diagrams, formulas.",
+                  "One of a set of values, from \"options\", \"enum\" or \"source\".",
+                  "A web address.",
+                  "One other artifact.",
+                  "Several other artifacts.",
+                  "A file.",
+                  "Any JSON value, stored as it is.",
+                  "The state of a workflow; \"workflow\" names it."
+                ]
+              },
+              "multiple": {
+                "description": "The field holds a list of values.",
+                "type": "boolean"
+              },
+              "required": {
+                "description": "An artifact cannot be saved without a value.",
+                "type": "boolean"
+              },
+              "options": {
+                "description": "Type enum: the values to choose from, written in the field itself. Use either this, \"enum\" or \"source\".",
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "value": {
+                      "description": "The value that is stored.",
+                      "type": "string"
+                    },
+                    "label": {
+                      "description": "The text shown for the value. Default: the value.",
+                      "type": "string"
+                    },
+                    "presentation": {
+                      "type": "object",
+                      "description": "How the option looks.",
+                      "properties": {
+                        "icon": {
+                          "type": "string",
+                          "pattern": "^[A-Za-z0-9_-]{1,255}$",
+                          "description": "The name of an icon: the file icons/<name>.svg of this folder or a folder above. Not a file name or address."
+                        },
+                        "color": {
+                          "type": "string",
+                          "minLength": 1,
+                          "description": "The foreground colour, as a CSS colour: \"#d6455d\", \"rebeccapurple\", \"rgb(10 20 30)\"."
+                        },
+                        "backgroundColor": {
+                          "type": "string",
+                          "minLength": 1,
+                          "description": "The colour behind the icon, as a CSS colour. Without an icon, a square of this colour is shown."
+                        }
+                      }
+                    }
+                  },
+                  "required": [
+                    "value"
+                  ]
+                }
+              },
+              "extendable": {
+                "description": "Type enum: users may enter values that are not among the options.",
+                "type": "boolean"
+              },
+              "enum": {
+                "description": "Type enum: the id of an enumeration file (enums/<id>-enum.json) that holds the options.",
+                "type": "string"
+              },
+              "source": {
+                "description": "Type enum: the options are artifacts, and the stored value is the chosen artifact. Replaces \"options\", \"enum\" and \"extendable\".",
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "description": "The kind of the artifacts offered.",
+                    "type": "string",
+                    "enum": [
+                      "entry",
+                      "document"
+                    ]
+                  },
+                  "types": {
+                    "description": "The artifact types offered; at least one.",
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "query": {
+                    "description": "Narrows the options, in the query language: \"folder:products/* AND NOT finished:true\".",
+                    "type": "string"
+                  },
+                  "sort": {
+                    "description": "The order of the options, first level first: \"title\", \"hid\" or a field id, with \"~\" in front for descending (\"~title\"). At most 3 levels. Default: by title.",
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "kind",
+                  "types"
+                ]
+              },
+              "currency": {
+                "description": "Type currency: the ISO code, such as \"EUR\".",
+                "type": "string"
+              },
+              "workflow": {
+                "description": "Type workflow: the id of the workflow file (workflows/<id>-workflow.json) whose states the field takes. Required for that type.",
+                "type": "string"
+              },
+              "targetTypes": {
+                "description": "Types reference and references: the artifact types that may be chosen. Absent: any.",
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "description": {
+                "description": "A help text for users.",
+                "type": "string"
+              },
+              "default": {
+                "description": "The value a new artifact starts with."
+              },
+              "presentation": {
+                "type": "object",
+                "description": "How the field looks.",
+                "properties": {
+                  "icon": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{1,255}$",
+                    "description": "The name of an icon: the file icons/<name>.svg of this folder or a folder above. Not a file name or address."
+                  },
+                  "color": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "The foreground colour, as a CSS colour: \"#d6455d\", \"rebeccapurple\", \"rgb(10 20 30)\"."
+                  },
+                  "backgroundColor": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "The colour behind the icon, as a CSS colour. Without an icon, a square of this colour is shown."
+                  }
+                }
+              },
+              "searchable": {
+                "description": "Whether the full-text search covers the field. Default: true.",
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "id",
+              "type"
+            ]
+          },
+          {
+            "title": "Remove an inherited field",
+            "description": "Removes the field of this id that the folders above define, for this folder and below. Takes no other key.",
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "The id of the field to remove."
+              },
+              "type": {
+                "const": null,
+                "description": "null marks the removal."
+              }
+            },
+            "required": [
+              "id",
+              "type"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      }
+    }
+  },
+  "required": [
+    "fields"
+  ],
+  "examples": [
+    {
+      "fields": [
+        {
+          "id": "summary",
+          "name": "Summary",
+          "type": "text",
+          "required": true
+        },
+        {
+          "id": "priority",
+          "name": "Priority",
+          "type": "enum",
+          "enum": "priority"
+        },
+        {
+          "id": "status",
+          "name": "Status",
+          "type": "workflow",
+          "workflow": "task"
+        },
+        {
+          "id": "owner",
+          "name": "Owner",
+          "type": "enum",
+          "options": [
+            {
+              "value": "team-a",
+              "label": "Team A"
+            },
+            {
+              "value": "team-b",
+              "label": "Team B"
+            }
+          ]
+        },
+        {
+          "id": "obsolete-field",
+          "type": null
+        }
+      ]
+    }
+  ]
+}

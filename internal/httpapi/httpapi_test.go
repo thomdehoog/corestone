@@ -518,6 +518,21 @@ func TestIcons(t *testing.T) {
 	}
 }
 
+func TestConfigSchemaEndpoint(t *testing.T) {
+	a := newAPI(t)
+	r := a.ok("GET", "/api/config/schema?path=links/types.json", "", 200)
+	if r.hdr.Get("Content-Type") != "application/schema+json" || !strings.Contains(string(r.raw), `"reverseName"`) || strings.Contains(string(r.raw), `"defaultFolder"`) {
+		t.Fatalf("schema of a link types file: %v %s", r.hdr, r.raw)
+	}
+	if r := a.ok("GET", "/api/config/schema?path=entries/task-fields.json", "", 200); !strings.Contains(string(r.raw), `the type \"task\" only`) || !strings.Contains(string(r.raw), `"One line of text."`) {
+		t.Fatalf("schema of a fields file: %s", r.raw)
+	}
+	a.ok("GET", "/api/config/schema?path=entries/enums/x-enum.json", "", 200)
+	a.ok("GET", "/api/config/schema?path=entries/workflows/x-workflow.json", "", 200)
+	a.ok("GET", "/api/config/schema?path=icons/x.svg", "", 404)
+	a.ok("GET", "/api/config/schema?path=nothing.json", "", 400)
+}
+
 func TestKindWildcardLinkEndpoints(t *testing.T) {
 	a := newAPI(t)
 	a.seed()

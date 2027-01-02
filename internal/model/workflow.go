@@ -9,32 +9,32 @@ import (
 
 // State is one workflow state.
 type State struct {
-	ID           string         `json:"id"`
-	Name         string         `json:"name,omitempty"`
-	Presentation map[string]any `json:"presentation,omitempty"`
-	Final        bool           `json:"final,omitempty"`
+	ID           string         `json:"id" doc:"The value that is stored." required:"true"`
+	Name         string         `json:"name,omitempty" doc:"The name shown to users. Default: the id."`
+	Presentation map[string]any `json:"presentation,omitempty" doc:"How the state looks."`
+	Final        bool           `json:"final,omitempty" doc:"Work ends here: artifacts in this state count as done."`
 }
 
 // Transition moves an artifact between states. Its id names it within the
 // workflow: it is what a client sends to run it, and two transitions may
 // lead from the same state to the same state.
 type Transition struct {
-	ID   string   `json:"id"`
-	Name string   `json:"name,omitempty"`
-	From []string `json:"from"` // state ids, or ["*"]
-	To   string   `json:"to"`
+	ID   string   `json:"id" doc:"Names the transition within the workflow." required:"true"`
+	Name string   `json:"name,omitempty" doc:"The text of the action shown to users. Default: the id."`
+	From []string `json:"from" doc:"The states the transition leads away from: one state id, a list of them, or \"*\" for every state." required:"true"` // state ids, or ["*"]
+	To   string   `json:"to" doc:"The state the transition leads to." required:"true"`
 }
 
 // Workflow is a state machine definition (design guide §2.7). Workflows
 // are resolved lexically: the nearest definition wins wholesale.
 type Workflow struct {
-	ID          string       `json:"id"`
-	Type        string       `json:"type,omitempty"` // configuration layout: the type a type-specific file belongs to
-	Name        string       `json:"name,omitempty"`
-	Description string       `json:"description,omitempty"`
-	Initial     string       `json:"initial"`
-	States      []State      `json:"states"`
-	Transitions []Transition `json:"transitions"`
+	ID          string       `json:"id" doc:"Optional. Given, it must be the id in the file name."`
+	Type        string       `json:"type,omitempty" doc:"Optional: the type a type-specific workflow belongs to."` // configuration layout: the type a type-specific file belongs to
+	Name        string       `json:"name,omitempty" doc:"The name shown to users."`
+	Description string       `json:"description,omitempty" doc:"What the workflow is for."`
+	Initial     string       `json:"initial" doc:"The state a new artifact starts in. Default: the first state."`
+	States      []State      `json:"states" doc:"The states, in the order they are shown. A state is an object, or just its id as a string." required:"true"`
+	Transitions []Transition `json:"transitions" doc:"The allowed moves between states."`
 	Scope       string       `json:"scope,omitempty"` // filled when resolved
 }
 

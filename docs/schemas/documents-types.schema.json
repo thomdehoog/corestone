@@ -1,0 +1,146 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "documents/types.json",
+  "type": "object",
+  "properties": {
+    "inheritance": {
+      "description": "\"off\": nothing the folders above define for documents applies here and below — types, fields, enumerations and workflows. Default: \"on\".",
+      "type": "string",
+      "enum": [
+        "on",
+        "off"
+      ]
+    },
+    "defaultFolder": {
+      "description": "Where new documents are saved unless the type says otherwise or the user picks a folder: relative to the project (\"docs\"), or from the repository root with a leading \"/\".",
+      "type": "string"
+    },
+    "types": {
+      "description": "The types of documents this folder defines, in the order they are offered.",
+      "type": "array",
+      "items": {
+        "anyOf": [
+          {
+            "title": "A type",
+            "description": "Defines a type, or replaces the type of this id from the folders above as a whole: nothing of the inherited entry is kept.",
+            "type": "object",
+            "properties": {
+              "id": {
+                "description": "The type's id, stored in every artifact of the type. 1 to 64 letters, digits, \"_\", \"-\" and \".\"; not starting with \".\".",
+                "type": "string"
+              },
+              "displayName": {
+                "description": "The name shown to users. Default: the id.",
+                "type": "string"
+              },
+              "description": {
+                "description": "What the type is for.",
+                "type": "string"
+              },
+              "hid": {
+                "description": "Readable ids for the artifacts of the type, such as REQ-12. Absent: the type has none.",
+                "type": "object",
+                "properties": {
+                  "prefix": {
+                    "description": "The letters in front of the number: \"REQ\" gives REQ-1.",
+                    "type": "string"
+                  },
+                  "separator": {
+                    "description": "Between the prefix and the number. Default: \"-\".",
+                    "type": "string"
+                  },
+                  "digits": {
+                    "description": "Zero padding of the number: 3 gives REQ-001. Default: none.",
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                },
+                "required": [
+                  "prefix"
+                ]
+              },
+              "entryTypes": {
+                "description": "The entry types a document of this type makes from its text. Absent: every entry type of the document's folder.",
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "defaultFolder": {
+                "description": "Where new artifacts of the type are saved unless the user picks a folder: relative to the project (\"docs\"), or from the repository root with a leading \"/\" (\"/archive\").",
+                "type": "string"
+              },
+              "presentation": {
+                "type": "object",
+                "description": "How the type looks.",
+                "properties": {
+                  "icon": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{1,255}$",
+                    "description": "The name of an icon: the file icons/<name>.svg of this folder or a folder above. Not a file name or address."
+                  },
+                  "color": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "The foreground colour, as a CSS colour: \"#d6455d\", \"rebeccapurple\", \"rgb(10 20 30)\"."
+                  },
+                  "backgroundColor": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "The colour behind the icon, as a CSS colour. Without an icon, a square of this colour is shown."
+                  },
+                  "columns": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "The field ids shown as columns when artifacts of the type are listed."
+                  }
+                }
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          {
+            "title": "Remove an inherited type",
+            "description": "Removes the type of this id that the folders above define, for this folder and below. Takes no other key.",
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "The id of the type to remove."
+              },
+              "type": {
+                "const": null,
+                "description": "null marks the removal."
+              }
+            },
+            "required": [
+              "id",
+              "type"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      }
+    }
+  },
+  "examples": [
+    {
+      "types": [
+        {
+          "id": "spec",
+          "displayName": "Specification",
+          "hid": {
+            "prefix": "SPEC"
+          },
+          "presentation": {
+            "icon": "doc-spec"
+          }
+        }
+      ]
+    }
+  ]
+}

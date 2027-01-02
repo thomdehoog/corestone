@@ -84,6 +84,9 @@ export const api = {
     return ((await res.json()) as { warnings: Warning[] | null }).warnings ?? [];
   },
 
+  /** The JSON Schema of a configuration file: its keys with their meaning, and an example. */
+  schema: async (name: string): Promise<unknown> => (await request("/config/schema" + query({ path: name }))).json(),
+
   /** Removes a folder's file; what the folders above define applies again. */
   remove: async (folder: string, name: string, etag: string): Promise<Warning[]> => {
     const res = await request("/config" + query({ scope: folder, path: name }), { method: "DELETE", headers: { "If-Match": `"${etag}"` } });

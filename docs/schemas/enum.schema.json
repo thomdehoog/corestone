@@ -1,0 +1,91 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "<kind>/enums/<id>-enum.json",
+  "type": "object",
+  "properties": {
+    "id": {
+      "description": "Optional. Given, it must be the id in the file name.",
+      "type": "string"
+    },
+    "type": {
+      "description": "Optional: the type a type-specific enumeration belongs to.",
+      "type": "string"
+    },
+    "name": {
+      "description": "The name shown to users.",
+      "type": "string"
+    },
+    "description": {
+      "description": "What the enumeration is for.",
+      "type": "string"
+    },
+    "extendable": {
+      "description": "Users may enter values that are not among the options.",
+      "type": "boolean"
+    },
+    "options": {
+      "description": "The values to choose from. At least one, unless the enumeration is extendable.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "description": "The value that is stored.",
+            "type": "string"
+          },
+          "label": {
+            "description": "The text shown for the value. Default: the value.",
+            "type": "string"
+          },
+          "presentation": {
+            "type": "object",
+            "description": "How the option looks.",
+            "properties": {
+              "icon": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_-]{1,255}$",
+                "description": "The name of an icon: the file icons/<name>.svg of this folder or a folder above. Not a file name or address."
+              },
+              "color": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The foreground colour, as a CSS colour: \"#d6455d\", \"rebeccapurple\", \"rgb(10 20 30)\"."
+              },
+              "backgroundColor": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The colour behind the icon, as a CSS colour. Without an icon, a square of this colour is shown."
+              }
+            }
+          }
+        },
+        "required": [
+          "value"
+        ]
+      }
+    }
+  },
+  "examples": [
+    {
+      "name": "Priority",
+      "options": [
+        {
+          "value": "low",
+          "presentation": {
+            "icon": "status-green"
+          }
+        },
+        {
+          "value": "medium"
+        },
+        {
+          "value": "high",
+          "label": "High!",
+          "presentation": {
+            "color": "#d6455d"
+          }
+        }
+      ]
+    }
+  ]
+}

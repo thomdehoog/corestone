@@ -355,12 +355,12 @@ func ParseFieldsFile(data []byte) ([]Field, error) {
 
 // Enum is an enumeration file: the options of enum fields referencing it.
 type Enum struct {
-	ID          string       `json:"id,omitempty"`   // optional: must match the lookup when set
-	Type        string       `json:"type,omitempty"` // optional: the type a type-specific file belongs to
-	Name        string       `json:"name,omitempty"`
-	Description string       `json:"description,omitempty"`
-	Extendable  bool         `json:"extendable,omitempty"` // values outside the options are allowed
-	Options     []EnumOption `json:"options"`
+	ID          string       `json:"id,omitempty" doc:"Optional. Given, it must be the id in the file name."`         // optional: must match the lookup when set
+	Type        string       `json:"type,omitempty" doc:"Optional: the type a type-specific enumeration belongs to."` // optional: the type a type-specific file belongs to
+	Name        string       `json:"name,omitempty" doc:"The name shown to users."`
+	Description string       `json:"description,omitempty" doc:"What the enumeration is for."`
+	Extendable  bool         `json:"extendable,omitempty" doc:"Users may enter values that are not among the options."` // values outside the options are allowed
+	Options     []EnumOption `json:"options" doc:"The values to choose from. At least one, unless the enumeration is extendable."`
 }
 
 // ParseEnum decodes and validates an enumeration file.

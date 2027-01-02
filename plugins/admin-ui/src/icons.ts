@@ -15,6 +15,8 @@ export const PICTOGRAMS: Record<string, string> = {
   comments: svg('<path d="M3.5 2.5h9A1.5 1.5 0 0 1 14 4v5.5a1.5 1.5 0 0 1-1.5 1.5H8l-3 2.5V11H3.5A1.5 1.5 0 0 1 2 9.5V4a1.5 1.5 0 0 1 1.5-1.5z"/>'),
   // a picture: frame, sun and hill
   icons: svg('<rect x="2" y="2.5" width="12" height="11" rx="1.5"/><circle cx="5.6" cy="6" r="1.1"/><path d="M2.5 12l3.5-3.5 2.5 2.5 2-2 3 3"/>'),
+  // an asterisk: the key must be given
+  required: svg('<path d="M8 3v10M3.7 5.5l8.6 5M12.3 5.5l-8.6 5"/>', 11),
   // sliders: the folder has configuration of its own
   config: svg('<path d="M2 4.5h7M12 4.5h2M2 11.5h2M7 11.5h7"/><circle cx="10.5" cy="4.5" r="1.6"/><circle cx="5.5" cy="11.5" r="1.6"/>', 13),
 };

@@ -54,6 +54,28 @@ test("admin: from the profile menu to the folder's configuration files", async (
   await expect(page.locator("[data-test=about]")).toHaveText(`A file of /${proj}/sub.`);
   await expect(page.locator("[data-test=text]")).toHaveValue(/"id": "body"/);
 
+  // beside the editor: the keys the file may hold, from the schema the server generates
+  const help = page.locator("[data-test=help]");
+  await expect(help.locator('[data-key=fields] > summary .required')).toHaveAttribute("title", "Required");
+  await help.locator('[data-key=fields] > summary').click();
+  await help.locator('[data-key=type] > summary').first().click();
+  await expect(help.locator('[data-key=type] .values').first()).toContainText("One line of text.");
+  await expect(help.locator("[data-test=example]")).toContainText('"type": "workflow"');
+  // the help follows the file, and what a key may hold depends on the kind
+  await types.click();
+  await expect(help.locator("[data-key=inheritance]")).toContainText("nothing the folders above define for entries applies");
+  await help.locator('[data-key=types] > summary').click();
+  await expect(help.locator("[data-key=hid]")).toBeVisible();
+  await expect(help.locator("[data-key=reverseName]")).toHaveCount(0);
+  await expect(help.locator(".form-title")).toHaveText(["A type", "Remove an inherited type"]);
+  // it folds away, and stays folded
+  await page.locator("[data-test=help-toggle]").click();
+  await expect(help.locator(".keys")).toHaveCount(0);
+  await page.reload();
+  await expect(page.locator("[data-test=help-toggle]")).toHaveAttribute("aria-expanded", "false");
+  await page.locator("[data-test=help-toggle]").click();
+  await expect(help.locator("[data-key=types]")).toBeVisible();
+
   // the tree leads to other folders; there the same file is the folder's own
   await page.locator(`.tree [data-folder="${proj}"]`).click();
   await expect(page.locator("[data-test=folder]")).toHaveText(`/${proj}`);

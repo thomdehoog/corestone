@@ -20,6 +20,15 @@ a candidate file and writes nothing: an invalid file is refused with the reason 
 a valid one answers the warnings a save would answer (references that do not resolve, such as an
 icon or enumeration nobody defines), resolved against the configuration as it would then be.
 
+**JSON Schemas.** The format of each file is also available as a JSON Schema, generated from the
+definitions the server parses the files with, so it cannot fall behind what the server accepts:
+every key with its meaning, what is required, the allowed values, and an example.
+`GET /api/config/schema?path=<path below config/>` answers the schema for a file, and
+[`docs/schemas/`](schemas/) holds the same as files, for editors: point VS Code's
+`json.schemas` at them to get completion and checks in `.corestone/config/`. A schema covers one
+file on its own; rules between files (a named enumeration exists, an icon is defined) are checked
+by the server on save and by the preview.
+
 **One format on disk.** A file saved through the API is stored in one format, whatever layout was
 sent: JSON indented, one value per line, with the key order kept; icons (SVG) with one element per
 line, indented, attributes in their order. A change therefore shows in the Git history as the

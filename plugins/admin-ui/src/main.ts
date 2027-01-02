@@ -1,5 +1,6 @@
 import { api, type Folder, type Warning } from "./api";
 import { h, pictogram } from "./dom";
+import { helpFor, type Schema } from "./help";
 import { PICTOGRAMS } from "./icons";
 import { columns, folderLabel, ICONS, inside, isConfigName, starter, type Column, type FileRow, type Group } from "./model";
 
@@ -23,6 +24,8 @@ interface OpenFile {
   error: string;
   /** Where the server's verdict on the text as it stands is shown, before any save. */
   verdict: HTMLElement;
+  /** The format of the file, for the help beside the editor; null for icons, which are no JSON. */
+  schema: Schema | null;
 }
 
 const state = {
@@ -37,6 +40,7 @@ const state = {
   /** The headings the user folded, as "<column>/<title>"; kept between visits. */
   folded: new Set<string>(JSON.parse(localStorage.getItem("corestone.admin.folded") ?? "[]") as string[]),
   iconFilter: "", // what the icons are narrowed down to
+  helpClosed: localStorage.getItem("corestone.admin.help") === "closed",
 };
 
 const app = document.getElementById("app")!;
@@ -120,9 +124,10 @@ async function openFile(row: FileRow, mine: number) {
       if (row.own) etag = read.etag;
     } catch (e) { error = message(e); }
   }
+  const schema = row.name.endsWith(".json") ? await api.schema(row.name).catch(() => null) as Schema | null : null;
   if (mine !== loads) return;
   area.value = text;
-  const o: OpenFile = { row, area, loaded: text, etag, error, verdict: h("div", { class: "verdict", "data-test": "verdict", "aria-live": "polite" }) };
+  const o: OpenFile = { row, area, loaded: text, etag, error, schema, verdict: h("div", { class: "verdict", "data-test": "verdict", "aria-live": "polite" }) };
   state.open = o;
   // The text is checked as it is typed, a moment after the last key.
   let timer = 0;
@@ -332,17 +337,37 @@ function editor(): HTMLElement | null {
     const f = upload.files?.[0];
     if (f) { o.area.value = readable(row.name, await f.text()); void check(o); }
   } });
-  return h("section", { class: "editor", "data-test": "editor" },
-    h("h2", {}, row.name),
-    h("p", { class: "about", "data-test": "about" }, about),
-    source && !source.valid ? h("p", { class: "error" }, "The server ignores this file: " + (source.error ?? "it is invalid")) : null,
-    o.area,
-    o.verdict,
-    o.error ? h("p", { class: "error", role: "alert", "data-test": "save-error" }, o.error) : null,
-    h("div", { class: "actions" },
-      h("button", { class: "primary", "data-test": "save", onclick: () => void save() }, row.own ? "Save" : `Create in ${here}`),
-      row.own ? h("button", { class: "danger", "data-test": "remove", onclick: () => void remove() }, "Remove this file") : null,
-      isIcon ? upload : null));
+  return h("section", { class: "editor" + (state.helpClosed ? " help-closed" : ""), "data-test": "editor" },
+    h("div", { class: "edit" },
+      h("h2", {}, row.name),
+      h("p", { class: "about", "data-test": "about" }, about),
+      source && !source.valid ? h("p", { class: "error" }, "The server ignores this file: " + (source.error ?? "it is invalid")) : null,
+      o.area,
+      o.verdict,
+      o.error ? h("p", { class: "error", role: "alert", "data-test": "save-error" }, o.error) : null,
+      h("div", { class: "actions" },
+        h("button", { class: "primary", "data-test": "save", onclick: () => void save() }, row.own ? "Save" : `Create in ${here}`),
+        row.own ? h("button", { class: "danger", "data-test": "remove", onclick: () => void remove() }, "Remove this file") : null,
+        isIcon ? upload : null)),
+    help(o));
+}
+
+/** The help beside the editor: folds to a narrow strip, and stays so between visits. */
+function help(o: OpenFile): HTMLElement {
+  const closed = state.helpClosed;
+  const toggle = h("button", {
+    class: "help-toggle", "aria-expanded": String(!closed), title: closed ? "Show the help" : "Hide the help", "data-test": "help-toggle",
+    onclick: () => {
+      state.helpClosed = !closed;
+      localStorage.setItem("corestone.admin.help", state.helpClosed ? "closed" : "open");
+      render();
+    },
+  }, "Help");
+  const body = o.schema ? helpFor(o.schema) : [
+    h("p", { class: "desc" }, "An icon is an SVG file. Types, enumeration options and workflow states use it by its name, without \".svg\", in their presentation: { \"icon\": \"" + o.row.label.replace(/\.svg$/, "") + "\" }."),
+    h("p", { class: "desc" }, "The server refuses scripts, event handlers, embedded HTML and references to other files. It is drawn at 16 by 16 pixels."),
+  ];
+  return h("aside", { class: "help", "data-test": "help", "aria-label": "Help" }, toggle, closed ? null : h("div", { class: "help-body" }, ...body));
 }
 
 // ---- start ---------------------------------------------------------------

@@ -1,4 +1,5 @@
 import type { RepoStatus, View } from "./types";
+import type { FrontendLink } from "./frontends";
 import type { PickerOptions } from "./components/picker";
 import type { Kind, Summary, Theme } from "./components/types";
 import { errorText, prefs } from "@corestone/ui";
@@ -99,6 +100,8 @@ export interface State {
   picker: PickerDialog | null; // an artifact picker shown above the current dialog
   refreshTick: number;
   navCollapsed: boolean;
+  /** Links to separate frontends the user may see (frontends.ts). */
+  frontendLinks: FrontendLink[];
 }
 
 export const defaultRoute: Route = { folder: "", guid: null, q: "", subtree: false, kind: "", type: "", tab: "", sidebars: [], maximized: "", version: "", at: "" };
@@ -118,6 +121,7 @@ class Store {
     selectionError: null,
     loading: false,
     presence: {},
+    frontendLinks: [],
     toasts: [],
     dialog: null,
     picker: null,

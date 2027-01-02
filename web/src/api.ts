@@ -1,4 +1,5 @@
 import type { CommentView, HistoryEntry, Issue, OverlayView, Relationships, RepoStatus, Tree, VersionView, View, WorkflowEval } from "./types";
+import type { FrontendLink } from "./frontends";
 import type { Attachment, QueryWarning, Schema, SortLevel, Summary, TableFilter, TableRows, Workflow } from "./components/types";
 import { prefs } from "@corestone/ui";
 
@@ -109,6 +110,7 @@ export const api = {
   createAccount: (a: { name: string; email: string; password: string; role: "user" | "admin" }) => request<Account>("POST", "/accounts", a),
   resetPassword: (guid: string, password: string) => request<void>("POST", `/accounts/${guid}/password`, { password }),
   status: () => request<RepoStatus>("GET", "/repository"),
+  frontends: () => request<{ links: FrontendLink[] }>("GET", "/frontends"),
   tree: (path: string, subtree: boolean, limit = 500) => request<Tree>("GET", "/repository/tree" + q({ path, subtree, limit })),
   search: (params: { q?: string; kind?: string; type?: string; path?: string; subtree?: boolean; limit?: number; [k: string]: string | number | boolean | undefined }) =>
     request<{ artifacts: Summary[]; total: number }>("GET", "/repository/search" + q(params)),

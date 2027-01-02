@@ -214,7 +214,9 @@ test("theme choice in the name dialog: preview, cancel, persist", async ({ page 
   await page.goto(`/folder/${folder}`);
   const bgSum = async () => (await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).match(/\d+/g)!.slice(0, 3).map(Number).reduce((a, b) => a + b, 0);
   const theme = () => page.evaluate(() => document.documentElement.dataset.theme ?? "auto");
-  const user = page.locator("header button[title='Your name and theme']");
+  // the user button opens the profile menu; its first item is the name and theme dialog
+  const userButton = page.locator("[data-test=user]");
+  const user = { click: async () => { await userButton.click(); await page.locator("[data-test=profile-account]").click(); } };
   expect(await bgSum()).toBeGreaterThan(600);
   // choosing previews right away; Cancel restores the previous theme
   await user.click();
@@ -230,7 +232,7 @@ test("theme choice in the name dialog: preview, cancel, persist", async ({ page 
   await page.locator(".dialog [data-theme-choice=dark]").click();
   await page.locator(".dialog button[type=submit]").click();
   await page.reload();
-  await expect(user).toBeVisible();
+  await expect(userButton).toBeVisible();
   expect(await theme()).toBe("dark");
   expect(await bgSum()).toBeLessThan(200);
   // a forced light theme wins over a dark system; Auto follows the system again
@@ -242,7 +244,7 @@ test("theme choice in the name dialog: preview, cancel, persist", async ({ page 
   expect(await bgSum()).toBeLessThan(200);
   await page.locator(".dialog button[type=submit]").click();
   await page.reload();
-  await expect(user).toBeVisible();
+  await expect(userButton).toBeVisible();
   expect(await theme()).toBe("auto");
 });
 
@@ -265,11 +267,12 @@ test("invalid configuration files are announced and can be dismissed", async ({ 
 test("status indicator, user name and reindex", async ({ page }) => {
   await page.goto(`/folder/${folder}`);
   await expect(page.locator("header .status")).toContainText("in sync", { timeout: 20000 });
-  await page.locator("header button[title='Your name and theme']").click();
+  await page.locator("[data-test=user]").click();
+  await page.locator("[data-test=profile-account]").click();
   await answerPrompt(page, "Zoë");
-  await expect(page.locator("header button[title='Your name and theme']")).toHaveText("Zoë");
+  await expect(page.locator("[data-test=user]")).toHaveText("Zoë");
   await page.reload();
-  await expect(page.locator("header button[title='Your name and theme']")).toHaveText("Zoë");
+  await expect(page.locator("[data-test=user]")).toHaveText("Zoë");
   const before = (await get<{ projection: { lastRebuild?: string } }>("/repository")).projection.lastRebuild ?? "";
   await page.locator("header button", { hasText: "Reindex" }).click();
   await expect(page.locator(".toast", { hasText: "Reindex started" })).toBeVisible();
@@ -848,4 +851,48 @@ test("menus of the toolbar and the entry: a second click and Escape close them, 
   expect(Math.round(box.x + box.width)).toBeLessThanOrEqual(Math.round(button.x + button.width));
   await actions.click();
   await expect(remove).toBeHidden();
+});
+
+test("links to other frontends: administration in the profile menu, views in the sidebar, by folder", async ({ page }) => {
+  // what the server would list for this user (docs/FRONTENDS.md)
+  await page.route("**/api/frontends", (r) => r.fulfill({ json: { links: [
+    { frontend: "admin", target: "cs-ext-admin", label: "Administration", href: "/admin/?folder={folder}", order: 1, scopes: [], excludedScopes: [`${folder}/closed`] },
+    { frontend: "risk", target: "cs-ext-views", label: "Risk matrix", href: "/views/risk/?{context}", order: 10, scopes: [folder], excludedScopes: [] },
+    { frontend: "odd", target: "no-such-place", label: "Nowhere", href: "/odd/", order: 1, scopes: [], excludedScopes: [] },
+  ] } }));
+  const warnings: string[] = [];
+  page.on("console", (m) => { if (m.type() === "warning") warnings.push(m.text()); });
+  await page.goto(`/folder/${folder}/sub`);
+
+  // the view link sits between the folders and the types, its context filled in
+  const view = page.locator("#cs-ext-views [data-test=ext-link]");
+  await expect(view).toHaveText("Risk matrix");
+  await expect(view).toHaveAttribute("href", `/views/risk/?folder=${encodeURIComponent(folder + "/sub")}`);
+  expect(await page.evaluate(() => {
+    const sections = [...document.querySelectorAll("corestone-sidebar .nav-section")];
+    return sections.map((s) => s.id || s.querySelector(".nav-title")?.textContent?.trim().slice(0, 7).toLowerCase());
+  })).toEqual(["folders", "cs-ext-views", "by type"]);
+
+  // the administration link is an item of the profile menu, after the user's own
+  await page.locator("[data-test=user]").click();
+  const menu = page.locator("[data-test=profile-menu]");
+  await expect(menu.locator("button")).toHaveText([/Your name and theme/, "Administration"]);
+  await expect(menu.locator("#cs-ext-admin [data-test=ext-link]")).toHaveText("Administration");
+  await page.keyboard.press("ArrowDown");
+  await expect(menu.locator("[data-test=ext-link]")).toBeFocused();
+  // it leads into the frontend, on the current folder
+  await page.route("**/admin/**", (r) => r.fulfill({ contentType: "text/html", body: "<p id=there>admin</p>" }));
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(new RegExp(`/admin/\\?folder=${encodeURIComponent(folder + "/sub")}$`));
+  await expect(page.locator("#there")).toBeVisible();
+
+  // outside their scopes the links are gone, and an empty place takes no room
+  await page.goto("/");
+  await expect(page.locator("corestone-sidebar .nav-section").first()).toBeVisible();
+  await expect(page.locator("#cs-ext-views")).toHaveCount(0);
+  await page.goto(`/folder/${folder}/closed`);
+  await expect(page.locator("#cs-ext-views")).toHaveCount(1);
+  await page.locator("[data-test=user]").click();
+  await expect(page.locator("[data-test=profile-menu] button")).toHaveCount(1);
+  expect(warnings.some((w) => w.includes('no place "no-such-place"'))).toBe(true);
 });

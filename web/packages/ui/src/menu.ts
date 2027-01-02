@@ -21,6 +21,9 @@ export interface MenuEntry {
   group?: string;
   /** The item's data-test hook. */
   test?: string;
+  /** Items that follow each other with the same section are placed in one
+   *  element with this id: a named place of the menu. */
+  section?: string;
 }
 
 /** The items of a menu; act runs a chosen item. */
@@ -75,14 +78,25 @@ export function buildMenu(items: MenuEntry[], act: (it: MenuEntry) => void = (it
       e.preventDefault();
       act(it);
     });
+    if (it.section) {
+      let section = out[out.length - 1];
+      if (!section || section.id !== it.section) {
+        section = el("div", "mi-section");
+        section.id = it.section;
+        section.setAttribute("role", "group");
+        out.push(section);
+      }
+      section.append(b);
+      continue;
+    }
     out.push(b);
   }
   // arrow keys move through the items of a menu
   for (const o of out) o.addEventListener("keydown", (e) => {
     if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
     const menu = (e.target as HTMLElement).closest("[role=menu]")!;
-    const all = [...menu.children].map((c) => (c.matches("button") ? c : c.querySelector(":scope > button")) as HTMLButtonElement)
-      .filter((x) => x && !x.disabled);
+    const all = [...menu.children].flatMap((c) => (c.matches("button") ? [c] : [...c.querySelectorAll(":scope > button")]) as HTMLButtonElement[])
+      .filter((x) => !x.disabled);
     const i = all.indexOf(e.target as HTMLButtonElement);
     if (i < 0) return;
     e.preventDefault();

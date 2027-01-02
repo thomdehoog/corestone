@@ -9,6 +9,7 @@ import { folderNode, folderTree, loadFolders, type FolderNode } from "./componen
 import { services } from "./services";
 import { displayName, kindPlural } from "./components/artifact";
 import { StoreController } from "./store-controller";
+import { VIEWS_TARGET, linksFor } from "./components/frontend-links";
 
 // Repository navigation (design guide §7.3): subtree toggle, the
 // folder hierarchy below the current folder, and artifacts grouped by schema type.
@@ -114,6 +115,7 @@ export class Sidebar extends LightElement {
   override render() {
     if (!this.s) return nothing;
     const r = this.s.route;
+    const views = linksFor(VIEWS_TARGET, this.s.frontendLinks, r); // links to further views, where active
     const groups: Record<string, Schema[]> = {};
     for (const t of this.types) if (t.kind === "entry" || t.kind === "document") (groups[t.kind] ??= []).push(t);
     return html`
@@ -132,6 +134,8 @@ export class Sidebar extends LightElement {
             details: true,
             filter: { from: FILTER_FROM, text: this.filter, changed: (text) => (this.filter = text) },
           })}</div>
+        ${views.length ? html`<div class="nav-section ext-links" id=${VIEWS_TARGET} data-test="ext-views">
+          ${views.map((l) => html`<a class="ext-link" data-test="ext-link" href=${l.href}>${l.icon ? html`<img class="ext-icon" src=${l.icon} alt="">` : nothing}${l.label}</a>`)}</div>` : nothing}
         <div class="nav-section"><div class="nav-title"><span>By type${r.folder ? html` <span class="muted">in ${r.folder}</span>` : nothing}</span></div>
           ${!this.types.length ? html`<div class="muted small" style="padding:4px 8px">No schemas visible here yet.</div>` : nothing}
           <ul class="tree">${(["entry", "document"] as const).filter((k) => groups[k]?.length).map((k) => html`<li>

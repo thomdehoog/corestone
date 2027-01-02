@@ -47,20 +47,29 @@ func ResolveOverlay(entry *Artifact, lookup func(guid string) (*Artifact, error)
 		chain = append(chain, base)
 		cur = base
 	}
-	ov := &Overlay{Fields: ojson.NewObject(), Origin: map[string]string{}}
+	// The shared fold (layering.go): base first, a nearer value replaces the
+	// inherited one whole, and the entry providing each value is its origin.
+	ov := &Overlay{Fields: ojson.NewObject()}
+	layers := make([]Layer[any], 0, len(chain))
 	for i := len(chain) - 1; i >= 0; i-- {
 		a := chain[i]
 		lvl := OverlayLevel{GUID: a.GUID, Title: a.Title, HID: a.HID, Fields: []string{}}
+		l := Layer[any]{Level: a.GUID}
 		if a.Fields != nil {
 			for _, k := range a.Fields.Keys() {
 				v, _ := a.Fields.Get(k)
 				lvl.Fields = append(lvl.Fields, k)
-				ov.Fields.Set(k, ojson.Clone(v))
-				ov.Origin[k] = a.GUID
+				l.Entries = append(l.Entries, LayerEntry[any]{ID: k, Value: v})
 			}
 		}
+		layers = append(layers, l)
 		ov.Chain = append(ov.Chain, lvl)
 	}
+	folded := Fold(layers)
+	for _, k := range folded.Order {
+		ov.Fields.Set(k, ojson.Clone(folded.Value[k]))
+	}
+	ov.Origin = folded.Origin
 	return ov, nil
 }
 

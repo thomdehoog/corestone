@@ -15,6 +15,28 @@ Goals:
 - A folder can establish an independent type system (design guide §4.4, `inheritance: off`).
 - The server enforces the configuration; files make clear what they are when browsing.
 
+**Check before saving.** `POST /api/config/preview?scope=<folder>&path=<path below config/>` takes
+a candidate file and writes nothing: an invalid file is refused with the reason a save would give,
+a valid one answers the warnings a save would answer (references that do not resolve, such as an
+icon or enumeration nobody defines), resolved against the configuration as it would then be.
+
+**JSON Schemas.** The format of each file is also available as a JSON Schema, generated from the
+definitions the server parses the files with, so it cannot fall behind what the server accepts:
+every key with its meaning, what is required, the allowed values, and an example.
+`GET /api/config/schema?path=<path below config/>` answers the schema for a file, and
+[`docs/schemas/`](schemas/) holds the same as files, for editors: point VS Code's
+`json.schemas` at them to get completion and checks in `.corestone/config/`. A schema covers one
+file on its own; rules between files (a named enumeration exists, an icon is defined) are checked
+by the server on save and by the preview.
+
+**Format on disk.** Text saved through the API on a single line, as scripts and API clients send
+it, is stored in the standard format: JSON indented, one value per line, with the key order kept;
+icons (SVG) with one element per line, indented, attributes in their order. Text that has line
+breaks has a layout its author chose and is stored exactly as sent — keys may share a line where
+that reads better — and so is a file committed with Git. Either way a later change shows in the
+Git history as the lines that changed. `scripts/reformat-config.sh` gives the standard format to
+the files of a repository that are stored on a single line.
+
 ## 1. Layout
 
 ```
@@ -53,7 +75,6 @@ Goals:
   "inheritance": "off",
   "types": [
     { "id": "task", "displayName": "Task", "hid": { "prefix": "TSK" },
-      "fields": [ { "id": "priority", "required": true }, "effort", "description", "tags", "status" ],
       "presentation": { "columns": ["priority", "effort"] } }
   ]
 }
@@ -74,9 +95,34 @@ directory names `"documents/*"`, `"entries/*"` work too). Entries combine, so
 allows any artifact, so a free link type needs only an id: `{ "id": "related" }`. An unknown
 kind in a pattern is rejected when the file is saved.
 
-A type's `fields` list names the shared fields it uses and sets their order and whether they are
-required for this type. Fields defined in `<type_id>-fields.json` belong to the type without being
-listed, and may set `required` directly.
+**Default folder** — optional, for tidiness: a project can keep the artifacts of a kind or type
+in a subfolder of its own (`docs`, `requirements`). Without it an artifact is saved in the folder
+it is created in.
+
+```json
+{ "defaultFolder": "items",
+  "types": [ { "id": "task" }, { "id": "bug", "defaultFolder": "/triage" } ] }
+```
+
+- **Where:** `defaultFolder` at the top of `types.json` applies to every type of the kind; in a
+  type entry it applies to that type. Entries and documents only: links and comments are stored
+  with the artifacts they belong to.
+- **Inherited** like everything else: the nearest folder that sets one wins; within a folder the
+  type's own setting wins over the kind's.
+- **Relative path:** resolved against the **project the artifact is created in** — the nearest
+  folder at or above the current one that holds any configuration — also when the setting is
+  inherited. The root sets `"items"`; creating in `projectA` (has configuration) or in
+  `projectA/notes` (has none) offers `projectA/items`.
+- **Leading `/`:** counted from the repository root (`"/"` is the root itself).
+- **A default only:** the create dialog pre-selects the folder; the user can choose another one
+  for every artifact. A variant is still offered the folder of its base. The REST interface
+  saves where the request says; the effective schema of a type (`GET /api/schemas/effective`,
+  `GET /api/repository/types`) carries the resolved `defaultFolder` for the folder asked about.
+- **Checked:** a default folder in which the type is not available (removed there, or cut off by
+  `"inheritance": "off"`) is reported as a configuration problem, since creating there is refused.
+
+A type does not list its fields; a `fields` property in a type is refused. Which fields a type
+has follows from the fields files:
 
 **`fields.json` / `<type_id>-fields.json`** — field definitions with the Foundation's field types
 (design guide §4.6). Enumeration fields reference an enumeration by id; single or multiple choice
@@ -84,9 +130,42 @@ is a property of the field, so one enumeration can back both:
 
 ```json
 { "fields": [
-    { "id": "priority", "name": "Priority", "type": "enum", "enum": "priority" },
+    { "id": "priority", "name": "Priority", "type": "enum", "enum": "priority", "required": true },
     { "id": "tags", "name": "Tags", "type": "enum", "enum": "tags", "multiple": true } ] }
 ```
+
+- **Universal fields** (`fields.json`) apply to **every type of the kind** — a field such as
+  `tags` or `owner` is defined once and every type has it.
+- **A type's own fields** (`<type_id>-fields.json`) apply to that type only.
+- **Order:** the universal fields first, then the type's own, each in the order of their file;
+  where several folders contribute, the folders nearer the root come first.
+- **Different for one type:** a field with the same id in `<type_id>-fields.json` replaces the
+  universal field for that type, as a whole. This is how a field becomes `required` for one type
+  only: a complete copy of it with `"required": true`.
+
+**Removing what is inherited** — types and fields accumulate along the folders, so a folder can
+take one out again. A removal is an entry like any other, with `"type": null`:
+
+```json
+{ "types":  [ { "id": "bug",  "type": null } ] }
+{ "fields": [ { "id": "tags", "type": null } ] }
+```
+
+- In `types.json`: the inherited type is not available in this folder and below.
+- In `fields.json`: the inherited field is gone for every type of the kind, in this folder and
+  below.
+- In `<type_id>-fields.json`: the field is gone for that type only — also a universal field of
+  the same folder.
+- A folder further down may define the id again; for it the removal is just the inherited state
+  it replaces.
+- Only an explicit `null` removes: an entry without `type` stays an error. A removal takes no
+  other property.
+- A removal that finds nothing to remove is saved and reported as a warning, since what it names
+  may be added above later.
+- Removing a type that artifacts still use is allowed; the save answers with a warning that counts
+  them. They stay in the repository and are reported as artifacts of an undefined type.
+- Enumerations and workflows have no removal: they are reached only through a field, and the
+  nearest file replaces an inherited one whole. Remove or redefine the field instead.
 
 A **dynamic enumeration** offers artifacts instead of a fixed list. It has a `source` in place of
 options:
@@ -209,10 +288,16 @@ All lookups walk the folder lineage of the artifact, **nearest folder first**, t
   is visible there. There are no built-in types: without a comment type, a folder has no comments;
   without a link type, no links — the same for entries and documents.
 - **Types.** The types visible in a folder are those of every `types.json` of the kind on the
-  lineage, up to the cut-off. A type defined at several levels composes as today: the nearer
-  definition wins per property.
-- **Fields of a type** compose by field id across the lineage, nearer wins; within one folder
-  `<type_id>-fields.json` wins over `fields.json`.
+  lineage, up to the cut-off. A type entry is replaced **whole**: where several levels define
+  the same type id, the nearest entry gives all of the type's properties (`displayName`, `hid`,
+  `presentation`, a link type's endpoints, …) and nothing is merged in from above. To change one
+  property of an inherited type in a folder, copy the complete entry there and change the copy.
+  Fields do not belong to the entry and keep accumulating (next point). An entry with
+  `"type": null` removes the inherited type (§2).
+- **Fields of a type** are the universal fields of its kind and the type's own, from every folder
+  on the lineage (§2). A definition replaces another with the same id as a whole: the nearer
+  folder wins; within one folder `<type_id>-fields.json` wins over `fields.json`. The same order
+  applies to removals (`"type": null`, §2): a removal is the nearer entry that wins.
 - **Enumerations and workflows** referenced by id: in each folder, `<type_id>-<id>` first, then
   the shared `<id>`; the first folder on the lineage that has either wins.
 - **Icons** resolve by name from the artifact's folder, nearest folder first, so any folder can add
@@ -223,6 +308,34 @@ All lookups walk the folder lineage of the artifact, **nearest folder first**, t
   reported: the repository status lists them and the client shows them in a banner. Because
   resolution depends on location, a reference can be valid in one folder and dangling in another;
   validation reports such problems per folder.
+
+### Where an entry comes from
+
+`GET /api/config/effective?scope=<folder>` answers what is in effect in a folder and why — the
+same resolution, told with its reasons. For each kind it lists the types in effect and, per type,
+its fields in their order. Every entry carries:
+
+- `file` and `folder`: the configuration file providing the entry in effect;
+- `history`: every file with an entry for the id, from the root down. The last one decides; the
+  ones before it are replaced by it.
+
+Removed entries are listed apart (`removedTypes`, and `removedFields` per type), with the same
+history ending in the removal. A field also says whether it is `universal`, and which file
+provides the enumeration or workflow it names. `inheritanceOff` names the folder that cuts the
+kind off, if any.
+
+```json
+{ "id": "priority", "file": "team/.corestone/config/entries/fields.json", "folder": "team",
+  "history": [ { "file": ".corestone/config/entries/task-fields.json", "folder": "" },
+               { "file": "team/.corestone/config/entries/fields.json", "folder": "team" } ],
+  "universal": true }
+```
+
+**Nearer wins over more specific.** In the example a universal field of `team` replaces the field
+that the root defines for `task` alone. That is the rule, and it can surprise the author of the
+universal field, so saving a `fields.json` answers with a warning naming the types concerned:
+`universal field "priority" replaces type-specific definitions from higher up for: task`. The
+warning belongs to the save; it is not kept as a problem of the repository.
 
 ## 5. Enforcement
 
@@ -262,7 +375,7 @@ The server enforces the effective configuration at the artifact's location:
   a search or subtree view combines artifacts with the same type name from different scopes.
 - **Workflow sorting:** workflow fields and the overview's State column use the sequence of the
   workflow's `states` list, reversed for descending order, not state names or transitions.
-  The State column compares the type's workflow fields in the order of its `fields` list, using
+  The State column compares the type's workflow fields in the order of its fields, using
   subsequent ones to break ties. Definitions are loaded for each artifact's folder and type. Unlisted
   states follow defined states; missing states stay last in both directions.
 - Direct Git pushes cannot be refused. Violations they introduce are reported by the validation

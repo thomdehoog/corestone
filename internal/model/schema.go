@@ -18,9 +18,9 @@ const (
 
 // HIDConfig drives automatic HID generation for a type.
 type HIDConfig struct {
-	Prefix    string `json:"prefix"`
-	Separator string `json:"separator,omitempty"` // default "-"
-	Digits    int    `json:"digits,omitempty"`    // zero padding, 0 = none
+	Prefix    string `json:"prefix" doc:"The letters in front of the number: \"REQ\" gives REQ-1." required:"true"`
+	Separator string `json:"separator,omitempty" doc:"Between the prefix and the number. Default: \"-\"."`       // default "-"
+	Digits    int    `json:"digits,omitempty" doc:"Zero padding of the number: 3 gives REQ-001. Default: none."` // zero padding, 0 = none
 }
 
 // Schema is one schema definition file, or the effective (composed) schema
@@ -32,20 +32,26 @@ type Schema struct {
 	Type        string      `json:"type"`
 	Kind        Kind        `json:"kind"`
 	Inheritance string      `json:"inheritance,omitempty"` // "off" severs composition
-	DisplayName string      `json:"displayName,omitempty"`
-	Description string      `json:"description,omitempty"`
-	HID         *HIDConfig  `json:"hid,omitempty"`
+	DisplayName string      `json:"displayName,omitempty" doc:"The name shown to users. Default: the id."`
+	Description string      `json:"description,omitempty" doc:"What the type is for."`
+	HID         *HIDConfig  `json:"hid,omitempty" doc:"Readable ids for the artifacts of the type, such as REQ-12. Absent: the type has none." only:"entry,document"`
 	Fields      []Field     `json:"fields,omitempty"`
-	SourceTypes []string    `json:"sourceTypes,omitempty"` // links: allowed source types ("*" = any)
-	TargetTypes []string    `json:"targetTypes,omitempty"` // links: allowed target types
-	Cardinality Cardinality `json:"cardinality,omitempty"` // links
+	SourceTypes []string    `json:"sourceTypes,omitempty" doc:"The artifact types a link of this type may start from: a type id, \"*\" for any, or \"entry/*\" for every type of a kind. Absent: any." only:"link"` // links: allowed source types ("*" = any)
+	TargetTypes []string    `json:"targetTypes,omitempty" doc:"The artifact types a link of this type may lead to: a type id, \"*\" for any, or \"entry/*\" for every type of a kind. Absent: any." only:"link"`    // links: allowed target types
+	Cardinality Cardinality `json:"cardinality,omitempty" doc:"How many links of this type a source and a target may have. Default: many-to-many." only:"link"`                                                     // links
 	// ReverseName reads a link from its target ("verified by"); empty falls back to DisplayName.
-	ReverseName string `json:"reverseName,omitempty"`
+	ReverseName string `json:"reverseName,omitempty" doc:"How the link reads from its target, such as \"verified by\". Default: displayName." only:"link"`
 	// EntryTypes are the entry types a document of this type makes (from its
 	// text); absent: every entry type allowed in the document's folder.
-	EntryTypes   []string       `json:"entryTypes,omitempty"`
-	Presentation map[string]any `json:"presentation,omitempty"`
-	Extra        map[string]any `json:"-"` // unknown top-level properties, passed through
+	EntryTypes []string `json:"entryTypes,omitempty" doc:"The entry types a document of this type makes from its text. Absent: every entry type of the document's folder." only:"document"`
+	// DefaultFolder is where new artifacts of the type are saved unless the
+	// user picks another folder. In a definition: as configured, relative to
+	// the project or absolute with a leading "/". In an effective schema: the
+	// folder resolved for the place asked about, from the repository root
+	// with a leading "/" ("/" is the root itself).
+	DefaultFolder string         `json:"defaultFolder,omitempty" doc:"Where new artifacts of the type are saved unless the user picks a folder: relative to the project (\"docs\"), or from the repository root with a leading \"/\" (\"/archive\")." only:"entry,document"`
+	Presentation  map[string]any `json:"presentation,omitempty" doc:"How the type looks."`
+	Extra         map[string]any `json:"-"` // unknown top-level properties, passed through
 
 	// Sources lists the scopes whose definitions were composed (effective schemas only).
 	Sources []string `json:"sources,omitempty"`
@@ -55,7 +61,7 @@ type Schema struct {
 var knownSchemaKeys = map[string]bool{"type": true, "kind": true, "inheritance": true, "displayName": true,
 	"description": true, "hid": true, "fields": true, "sourceTypes": true,
 	"targetTypes": true, "cardinality": true, "reverseName": true, "presentation": true, "sources": true,
-	"entryTypes": true}
+	"entryTypes": true, "defaultFolder": true}
 
 // ParseSchema decodes and validates a schema definition file.
 func ParseSchema(data []byte) (*Schema, error) {
@@ -97,6 +103,24 @@ func (s *Schema) MarshalJSON() ([]byte, error) {
 		}
 	}
 	return json.Marshal(m)
+}
+
+// CleanDefaultFolder checks a configured default folder and returns it
+// cleaned: relative to the project ("docs"), or absolute from the repository
+// root with a leading "/" ("/archive", "/" for the root itself).
+func CleanDefaultFolder(v string) (folder string, absolute bool, err error) {
+	v = strings.TrimSpace(v)
+	if v == "" {
+		return "", false, Invalid("defaultFolder must name a folder; leave it out to save in the current folder")
+	}
+	absolute = strings.HasPrefix(v, "/")
+	if folder, err = CleanFolder(v); err != nil {
+		return "", false, fmt.Errorf("defaultFolder: %w", err)
+	}
+	if folder == "" && !absolute {
+		return "", false, Invalid("defaultFolder must name a folder; leave it out to save in the current folder")
+	}
+	return folder, absolute, nil
 }
 
 // Validate checks a single definition.
@@ -229,91 +253,35 @@ func AllowsEndpoint(allowed []string, kind Kind, typ string) bool {
 	return false
 }
 
-// ScopedSchema is a definition together with the folder that owns it.
-type ScopedSchema struct {
-	Scope  string
-	Schema *Schema
-}
-
-// Compose builds the effective schema for a type from the definitions found
-// along the lineage root → folder (design guide §4.3–§4.4): every matching
-// definition contributes; the nearer definition wins per property; fields
-// and relationships merge by id with complete replacement; a definition
-// with inheritance "off" discards everything above it. defs must be ordered
-// root first. Returns nil when no definition matches.
-func Compose(defs []ScopedSchema) *Schema {
-	if len(defs) == 0 {
-		return nil
+// clone copies a definition so that the copy can be changed freely.
+func (s *Schema) clone() *Schema {
+	c := *s
+	if s.HID != nil {
+		h := *s.HID
+		c.HID = &h
 	}
-	start := 0
-	for i := range defs {
-		if defs[i].Schema.Inheritance == "off" {
-			start = i
+	c.Fields = append([]Field(nil), s.Fields...)
+	c.Sources = append([]string(nil), s.Sources...)
+	if s.SourceTypes != nil {
+		c.SourceTypes = append([]string{}, s.SourceTypes...)
+	}
+	if s.TargetTypes != nil {
+		c.TargetTypes = append([]string{}, s.TargetTypes...)
+	}
+	if s.EntryTypes != nil {
+		c.EntryTypes = append([]string{}, s.EntryTypes...)
+	}
+	if s.Presentation != nil {
+		c.Presentation = make(map[string]any, len(s.Presentation))
+		for k, v := range s.Presentation {
+			c.Presentation[k] = v
 		}
 	}
-	defs = defs[start:]
-	eff := &Schema{Type: defs[0].Schema.Type, Kind: defs[0].Schema.Kind}
-	for _, d := range defs {
-		s := d.Schema
-		eff.Sources = append(eff.Sources, d.Scope)
-		if s.Kind != "" {
-			eff.Kind = s.Kind
-		}
-		if s.DisplayName != "" {
-			eff.DisplayName = s.DisplayName
-		}
-		if s.Description != "" {
-			eff.Description = s.Description
-		}
-		if s.HID != nil {
-			h := *s.HID
-			eff.HID = &h
-		}
-		for _, f := range s.Fields {
-			replaced := false
-			for i := range eff.Fields {
-				if eff.Fields[i].ID == f.ID {
-					eff.Fields[i] = f
-					replaced = true
-					break
-				}
-			}
-			if !replaced {
-				eff.Fields = append(eff.Fields, f)
-			}
-		}
-		if s.SourceTypes != nil {
-			eff.SourceTypes = append([]string(nil), s.SourceTypes...)
-		}
-		if s.TargetTypes != nil {
-			eff.TargetTypes = append([]string(nil), s.TargetTypes...)
-		}
-		if s.Cardinality != "" {
-			eff.Cardinality = s.Cardinality
-		}
-		if s.ReverseName != "" {
-			eff.ReverseName = s.ReverseName
-		}
-		if s.EntryTypes != nil {
-			eff.EntryTypes = append([]string(nil), s.EntryTypes...)
-		}
-		if len(s.Presentation) > 0 {
-			if eff.Presentation == nil {
-				eff.Presentation = map[string]any{}
-			}
-			for k, v := range s.Presentation {
-				eff.Presentation[k] = v
-			}
-		}
+	if s.Extra != nil {
+		c.Extra = make(map[string]any, len(s.Extra))
 		for k, v := range s.Extra {
-			if eff.Extra == nil {
-				eff.Extra = map[string]any{}
-			}
-			eff.Extra[k] = v
+			c.Extra[k] = v
 		}
 	}
-	if eff.DisplayName == "" {
-		eff.DisplayName = eff.Type
-	}
-	return eff
+	return &c
 }

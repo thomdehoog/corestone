@@ -220,7 +220,7 @@ def workflow(states):
 
 
 def common_fields():
-    return [dict(id="priority", name="Priority", type="enum", enum="priority"),
+    return [dict(id="priority", name="Priority", type="enum", enum="priority", required=True),
             dict(id="effort", name="Effort (days)", type="integer"),
             dict(id="description", name="Engineering detail", type="multiline"),
             dict(id="tags", name="Tags", type="enum", enum="tags", multiple=True),
@@ -232,7 +232,6 @@ def common_fields():
 
 def type_defs(roles, prefix):
     return [dict(id=role, displayName=LABELS[role], hid=dict(prefix=f"{prefix}-{role[:3].upper()}", digits=6),
-                 fields=[dict(id="priority", required=True), "effort", "description", "tags", "owner", "iteration", "due", "status"],
                  presentation=dict(columns=["priority", "effort", "owner", "iteration", "status"], icon=ICONS[role])) for role in roles]
 
 
@@ -253,7 +252,7 @@ def configure(client):
     cfg(root, "entries/types.json", dict(inheritance="off", types=type_defs(ALL_ROLES, "LAB")))
     cfg(root, "documents/workflows/publication-workflow.json", workflow(["draft", "review", "released"]))
     cfg(root, "documents/fields.json", dict(fields=[dict(id="publication", name="Publication", type="workflow", workflow="publication")]))
-    cfg(root, "documents/types.json", dict(inheritance="off", types=[dict(id=s, displayName=n, hid=dict(prefix=p), fields=["publication"], presentation=dict(icon=ICONS[s]))
+    cfg(root, "documents/types.json", dict(inheritance="off", types=[dict(id=s, displayName=n, hid=dict(prefix=p), presentation=dict(icon=ICONS[s]))
         for s, n, p in [("architecture-note", "Architecture note", "ARCH"), ("verification-plan", "Verification plan", "VPLAN"), ("interface-contract", "Interface contract", "IFACE")]]))
     cfg(root, "links/types.json", dict(inheritance="off", types=[dict(id=s, displayName=n, reverseName=r, presentation=dict(icon=ICONS[s])) for s, n, r in [
         ("verifies", "verifies", "verified by"), ("refines", "refines", "refined by"), ("implements", "implements", "implemented by"),
@@ -274,7 +273,6 @@ def configure(client):
         cfg(scope, "entries/workflows/delivery-workflow.json", workflow(p["states"]))
         types = type_defs(p["roles"], p["prefix"])
         for t in types:
-            t["fields"].append(extra_id)
             t["presentation"]["columns"].append(extra_id)
         cfg(scope, "entries/types.json", dict(**({"inheritance": "off"} if p["independent"] else {}), types=types))
         if p["id"] == "moss-lora":

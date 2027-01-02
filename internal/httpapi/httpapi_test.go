@@ -90,9 +90,9 @@ func meta(r resp, key string) string {
 
 func (a *api) seed() {
 	a.ok("PUT", "/api/config?path=entries/workflows/dev-workflow.json", `{"initial":"open","states":["open","review","done"],"transitions":[{"id":"submit","from":"open","to":"review"},{"id":"approve","from":"review","to":"done"}]}`, 200)
-	a.ok("PUT", "/api/config?path=entries/fields.json", `{"fields":[{"id":"priority","type":"enum","options":[{"value":"low"},{"value":"high"}]},{"id":"rationale","type":"multiline"},{"id":"status","type":"workflow","workflow":"dev"}]}`, 200)
+	a.ok("PUT", "/api/config?path=entries/requirement-fields.json", `{"fields":[{"id":"priority","type":"enum","required":true,"options":[{"value":"low"},{"value":"high"}]},{"id":"rationale","type":"multiline"},{"id":"status","type":"workflow","workflow":"dev"}]}`, 200)
 	a.ok("PUT", "/api/config?path=entries/types.json", `{"types":[
-		{"id":"requirement","displayName":"Requirement","hid":{"prefix":"REQ"},"fields":[{"id":"priority","required":true},"rationale","status"]},
+		{"id":"requirement","displayName":"Requirement","hid":{"prefix":"REQ"}},
 		{"id":"testcase","hid":{"prefix":"TC"}}]}`, 200)
 	a.ok("PUT", "/api/config?path=documents/types.json", `{"types":[{"id":"spec"}]}`, 200)
 	a.ok("PUT", "/api/config?path=links/types.json", `{"types":[{"id":"verifies","sourceTypes":["testcase"],"targetTypes":["requirement"],"cardinality":"many-to-many"}]}`, 200)
@@ -109,7 +109,7 @@ func TestRESTLifecycle(t *testing.T) {
 	a.ok("PUT", "/api/config?path=entries/fields.json", `{"fields":[{"id":"x","type":"nope"}]}`, 400)
 	a.ok("PUT", "/api/config?path=entries/types.json", `not json`, 400)
 	a.ok("PUT", "/api/config?scope=..&path=entries/types.json", `{"types":[]}`, 400)
-	cw := a.ok("PUT", "/api/config?scope=lab&path=entries/types.json", `{"types":[{"id":"probe","fields":["missing"]}]}`, 200)
+	cw := a.ok("PUT", "/api/config?scope=lab&path=entries/types.json", `{"types":[{"id":"probe","presentation":{"icon":"missing"}}]}`, 200)
 	if ws := cw.body["warnings"].([]any); len(ws) != 1 || cw.hdr.Get("ETag") == "" {
 		t.Fatalf("config write %s", cw.raw)
 	}
@@ -119,6 +119,24 @@ func TestRESTLifecycle(t *testing.T) {
 	}
 	a.ok("PUT", "/api/config?scope=lab&path=entries/types.json", `{"types":[]}`, 412, "If-Match", `"deadbeef"`)
 	a.ok("DELETE", "/api/config?scope=lab&path=entries/types.json", "", 200, "If-Match", cw.hdr.Get("ETag"))
+
+	// A universal field that replaces a type's own definition from above is
+	// saved with a hint, and the analysis of the folder tells where each
+	// entry comes from.
+	sw := a.ok("PUT", "/api/config?scope=lab&path=entries/fields.json", `{"fields":[{"id":"rationale","type":"text"},{"id":"status","type":null}]}`, 200)
+	if !strings.Contains(string(sw.raw), `universal field \"rationale\" replaces type-specific definitions from higher up for: requirement`) {
+		t.Fatalf("shadowing hint %s", sw.raw)
+	}
+	analysis := string(a.ok("GET", "/api/config/effective?scope=lab/deep", "", 200).raw)
+	for _, want := range []string{`"folder":"lab/deep"`, `"dir":"entries"`, `"inheritanceOff":null`,
+		`"id":"rationale","file":"lab/.corestone/config/entries/fields.json","folder":"lab","history":[{"file":".corestone/config/entries/requirement-fields.json","folder":""},{"file":"lab/.corestone/config/entries/fields.json","folder":"lab"}],"universal":true`,
+		`"removedFields":[{"id":"status","file":"lab/.corestone/config/entries/fields.json","folder":"lab","history":[{"file":".corestone/config/entries/requirement-fields.json","folder":""},{"file":"lab/.corestone/config/entries/fields.json","folder":"lab","removed":true}]}]`} {
+		if !strings.Contains(analysis, want) {
+			t.Fatalf("analysis lacks %s:\n%s", want, analysis)
+		}
+	}
+	a.ok("GET", "/api/config/effective?scope=..", "", 400)
+	a.ok("DELETE", "/api/config?scope=lab&path=entries/fields.json", "", 200)
 
 	r1 := a.ok("POST", "/api/entries", `{"path":"specs/boot","type":"requirement","title":"Boot fast","fields":{"priority":"high"}}`, 201)
 	g1 := meta(r1, "guid")
@@ -475,7 +493,9 @@ func TestIcons(t *testing.T) {
 	a.ok("PUT", "/api/config?path=icons/bad.svg", `<svg><script>alert(1)</script></svg>`, 400)
 	a.ok("PUT", "/api/config?path=icons/bad%20name.svg", root, 400)
 
-	// stored byte for byte, served as an inert image
+	// stored in the repository's format (an element per line), served as an inert image
+	root = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 16 16\">\n  <circle cx=\"8\" cy=\"8\" r=\"6\"/>\n</svg>\n"
+	lab = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 16 16\">\n  <rect width=\"16\" height=\"16\"/>\n</svg>\n"
 	r := a.ok("GET", "/api/icons/testcase?path=specs/boot", "", 200)
 	if string(r.raw) != root || r.hdr.Get("Content-Type") != "image/svg+xml" || !strings.Contains(r.hdr.Get("Content-Security-Policy"), "sandbox") {
 		t.Fatalf("root icon: %q %v", r.raw, r.hdr)
@@ -496,6 +516,21 @@ func TestIcons(t *testing.T) {
 	if !strings.Contains(string(cw.raw), `uses icon \"ghost\", which is not defined`) {
 		t.Fatalf("warnings: %s", cw.raw)
 	}
+}
+
+func TestConfigSchemaEndpoint(t *testing.T) {
+	a := newAPI(t)
+	r := a.ok("GET", "/api/config/schema?path=links/types.json", "", 200)
+	if r.hdr.Get("Content-Type") != "application/schema+json" || !strings.Contains(string(r.raw), `"reverseName"`) || strings.Contains(string(r.raw), `"defaultFolder"`) {
+		t.Fatalf("schema of a link types file: %v %s", r.hdr, r.raw)
+	}
+	if r := a.ok("GET", "/api/config/schema?path=entries/task-fields.json", "", 200); !strings.Contains(string(r.raw), `the type \"task\" only`) || !strings.Contains(string(r.raw), `"One line of text."`) {
+		t.Fatalf("schema of a fields file: %s", r.raw)
+	}
+	a.ok("GET", "/api/config/schema?path=entries/enums/x-enum.json", "", 200)
+	a.ok("GET", "/api/config/schema?path=entries/workflows/x-workflow.json", "", 200)
+	a.ok("GET", "/api/config/schema?path=icons/x.svg", "", 404)
+	a.ok("GET", "/api/config/schema?path=nothing.json", "", 400)
 }
 
 func TestKindWildcardLinkEndpoints(t *testing.T) {
@@ -791,7 +826,7 @@ func TestDynamicEnum(t *testing.T) {
 	a.seed()
 	a.ok("PUT", "/api/config?path=entries/product-fields.json", `{"fields":[{"id":"rank","type":"integer"}]}`, 200)
 	a.ok("PUT", "/api/config?path=entries/types.json", `{"types":[
-		{"id":"requirement","hid":{"prefix":"REQ"},"fields":[{"id":"priority","required":true},"rationale","status"]},
+		{"id":"requirement","hid":{"prefix":"REQ"}},
 		{"id":"testcase","hid":{"prefix":"TC"}},{"id":"product","hid":{"prefix":"P"}}]}`, 200)
 	source := `"source":{"kind":"entry","types":["product"],"sort":["~rank","title"]}`
 	for _, bad := range []string{
@@ -811,7 +846,7 @@ func TestDynamicEnum(t *testing.T) {
 		{"id":"reversed","type":"enum","source":{"kind":"entry","types":["product"],"sort":["~title"]}},
 		{"id":"top","type":"enum","source":{"kind":"entry","types":["product"],"query":"rank:>1 AND folder:products/*"}},
 		{"id":"odd","type":"enum","source":{"kind":"entry","types":["product"],"query":"rank:>1 OR nope:1"}}]}`, 200)
-	a.ok("PUT", "/api/config?path=documents/types.json", `{"types":[{"id":"spec","fields":["product","also","reversed","top","odd"]}]}`, 200)
+	a.ok("PUT", "/api/config?path=documents/types.json", `{"types":[{"id":"spec"}]}`, 200)
 
 	product := func(title string, rank int) string {
 		return meta(a.ok("POST", "/api/entries", fmt.Sprintf(`{"path":"products","type":"product","title":%q,"fields":{"rank":%d}}`, title, rank), 201), "guid")

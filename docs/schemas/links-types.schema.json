@@ -1,0 +1,139 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "links/types.json",
+  "type": "object",
+  "properties": {
+    "inheritance": {
+      "description": "\"off\": nothing the folders above define for links applies here and below — types, fields, enumerations and workflows. Default: \"on\".",
+      "type": "string",
+      "enum": [
+        "on",
+        "off"
+      ]
+    },
+    "types": {
+      "description": "The types of links this folder defines, in the order they are offered.",
+      "type": "array",
+      "items": {
+        "anyOf": [
+          {
+            "title": "A type",
+            "description": "Defines a type, or replaces the type of this id from the folders above as a whole: nothing of the inherited entry is kept.",
+            "type": "object",
+            "properties": {
+              "id": {
+                "description": "The type's id, stored in every artifact of the type. 1 to 64 letters, digits, \"_\", \"-\" and \".\"; not starting with \".\".",
+                "type": "string"
+              },
+              "displayName": {
+                "description": "The name shown to users. Default: the id.",
+                "type": "string"
+              },
+              "description": {
+                "description": "What the type is for.",
+                "type": "string"
+              },
+              "sourceTypes": {
+                "description": "The artifact types a link of this type may start from: a type id, \"*\" for any, or \"entry/*\" for every type of a kind. Absent: any.",
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "targetTypes": {
+                "description": "The artifact types a link of this type may lead to: a type id, \"*\" for any, or \"entry/*\" for every type of a kind. Absent: any.",
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "cardinality": {
+                "description": "How many links of this type a source and a target may have. Default: many-to-many.",
+                "type": "string",
+                "enum": [
+                  "one-to-one",
+                  "one-to-many",
+                  "many-to-one",
+                  "many-to-many"
+                ]
+              },
+              "reverseName": {
+                "description": "How the link reads from its target, such as \"verified by\". Default: displayName.",
+                "type": "string"
+              },
+              "presentation": {
+                "type": "object",
+                "description": "How the type looks.",
+                "properties": {
+                  "icon": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{1,255}$",
+                    "description": "The name of an icon: the file icons/<name>.svg of this folder or a folder above. Not a file name or address."
+                  },
+                  "color": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "The foreground colour, as a CSS colour: \"#d6455d\", \"rebeccapurple\", \"rgb(10 20 30)\"."
+                  },
+                  "backgroundColor": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "The colour behind the icon, as a CSS colour. Without an icon, a square of this colour is shown."
+                  },
+                  "columns": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "The field ids shown as columns when artifacts of the type are listed."
+                  }
+                }
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          {
+            "title": "Remove an inherited type",
+            "description": "Removes the type of this id that the folders above define, for this folder and below. Takes no other key.",
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "The id of the type to remove."
+              },
+              "type": {
+                "const": null,
+                "description": "null marks the removal."
+              }
+            },
+            "required": [
+              "id",
+              "type"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      }
+    }
+  },
+  "examples": [
+    {
+      "types": [
+        {
+          "id": "verifies",
+          "displayName": "verifies",
+          "reverseName": "verified by",
+          "sourceTypes": [
+            "testcase"
+          ],
+          "targetTypes": [
+            "requirement"
+          ],
+          "cardinality": "many-to-many"
+        }
+      ]
+    }
+  ]
+}

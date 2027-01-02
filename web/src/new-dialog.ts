@@ -4,7 +4,7 @@ import { customElement, state } from "lit/decorators.js";
 import { api } from "./api";
 import { navigate } from "./router";
 import { pickArtifact, store, type NewOptions } from "./store";
-import type { Kind, Schema } from "./components/types";
+import type { Field, Kind, Schema } from "./components/types";
 import { collectionOf, displayName, kindLabel, kindPlural, label } from "./components/artifact";
 import "./components/type-icon";
 import "./components/fields";
@@ -33,16 +33,22 @@ export class NewDialog extends LightElement {
   /** Set when the chosen type is not visible at the typed folder: the save would be refused. */
   @state() private scopeError = "";
   private listed = false; // the chosen schema came from the visible types, not typed by hand
+  // The configuration may name a default folder for a kind or type. It is
+  // pre-selected while the folder is still the one the dialog opened on; a
+  // folder the user picked, and the folder of a variant's base, stay.
+  private origin = "";
+  private originTypes: Schema[] = [];
+  private folderPicked = false;
   private scopeTimer = 0;
   private scopeSeq = 0;
 
   override connectedCallback() {
     super.connectedCallback();
-    this.path = this.dialog.folder ?? store.state.route.folder;
+    this.path = this.origin = this.dialog.folder ?? store.state.route.folder;
     if (this.dialog.base) { this.base = this.dialog.base.guid; this.baseLabel = this.dialog.base.label; }
     const preset = this.dialog.type;
     api.types(this.path).then((r) => {
-      this.types = r.types.filter((t) => !this.dialog.kinds || this.dialog.kinds.includes(t.kind));
+      this.types = this.originTypes = r.types.filter((t) => !this.dialog.kinds || this.dialog.kinds.includes(t.kind));
       this.loading = false;
       if (preset) {
         const found = this.types.find((t) => t.type === preset);
@@ -60,7 +66,20 @@ export class NewDialog extends LightElement {
     for (const f of s.fields ?? []) if (f.default != null) this.values[f.id] = f.default;
     this.error = "";
     this.scopeError = "";
+    this.applyDefaultFolder(s);
     this.updateComplete.then(() => (this.querySelector<HTMLInputElement>("#new-title, #new-text"))?.focus());
+  }
+
+  /** Moves the folder to the chosen type's default folder, as configured for
+   *  the folder the dialog opened on, or back to that folder when the type has none. */
+  private applyDefaultFolder(s: Schema) {
+    if (this.folderPicked || this.dialog.base || (s.kind !== "entry" && s.kind !== "document")) return;
+    const configured = this.originTypes.find((t) => t.type === s.type)?.defaultFolder;
+    const folder = configured === undefined ? this.origin : configured.replace(/^\/+/, "");
+    if (folder === this.path) return;
+    this.path = folder;
+    window.clearTimeout(this.scopeTimer);
+    void this.followScope();
   }
 
   // Schemas apply lexically along the path, so a folder typed into another
@@ -68,6 +87,7 @@ export class NewDialog extends LightElement {
   // Follow the typed folder: refresh the visible types, rebuild the form from
   // the schema effective there, and say so before the server refuses the save.
   private onFolder(path: string) {
+    this.folderPicked = true;
     this.path = path;
     window.clearTimeout(this.scopeTimer);
     this.scopeTimer = window.setTimeout(() => this.followScope(), 250);
@@ -150,10 +170,18 @@ export class NewDialog extends LightElement {
     if (!this.schema) return this.pickType();
     const s = this.schema;
     const kind = this.kindOf();
+    const editor = (f: Field) => html`<corestone-field .field=${f} .value=${this.values[f.id]} .typeId=${s.type} .folder=${this.path}
+      @field-change=${(e: CustomEvent) => { this.values = { ...this.values, [e.detail.id]: e.detail.value }; }}></corestone-field>`;
+    // Links and comments have built-in fields of their own. Until fields can be laid out, the
+    // required fields of the type stand above those, and the others below, each in the order
+    // of the fields files.
+    const fields = (s.fields ?? []).filter((f) => f.type !== "workflow");
+    const onTop = kind === "link" || kind === "comment" ? fields.filter((f) => f.required) : [];
     return html`<h2><span>New ${displayName(s, s.type)} <span class="muted small">(${kindLabel[kind]})</span></span>
         <button class="btn sm" @click=${() => (this.schema = null)}>← type</button></h2>
       ${this.error ? html`<div class="notice error" role="alert">${this.error}</div>` : nothing}
       <form @submit=${(e: Event) => { e.preventDefault(); this.create(); }}>
+        ${onTop.map(editor)}
         ${kind === "entry" || kind === "document" ? html`
           <div class="field"><label for="new-title">Title<span class="req">*</span></label><div class="value">
             <input id="new-title" type="text" required .value=${this.titleText} @input=${(e: Event) => (this.titleText = (e.target as HTMLInputElement).value)} /></div></div>
@@ -183,8 +211,7 @@ export class NewDialog extends LightElement {
             <button type="button" class="btn sm" @click=${() => this.pickArtifact("target")}>${this.target ? "Change…" : "Select…"}</button></div></div>
           <div class="field"><label for="new-text">Text<span class="req">*</span></label><div class="value">
             <textarea id="new-text" required .value=${this.text} @input=${(e: Event) => (this.text = (e.target as HTMLTextAreaElement).value)}></textarea></div></div>` : nothing}
-        ${(s.fields ?? []).filter((f) => f.type !== "workflow").map((f) => html`<corestone-field .field=${f} .value=${this.values[f.id]} .typeId=${s.type} .folder=${this.path}
-          @field-change=${(e: CustomEvent) => { this.values = { ...this.values, [e.detail.id]: e.detail.value }; }}></corestone-field>`)}
+        ${fields.filter((f) => !onTop.includes(f)).map(editor)}
         ${(s.fields ?? []).some((f) => f.type === "workflow") ? html`<div class="help" style="margin-top:8px">${(s.fields ?? []).filter((f) => f.type === "workflow").map((f) => f.name || f.id).join(", ")}: starts in the initial state.</div>` : nothing}
         <div class="foot">
           <button type="submit" class="btn primary" ?disabled=${this.busy || !!this.scopeError} data-test="create">${this.busy ? "Creating…" : "Create"}</button>

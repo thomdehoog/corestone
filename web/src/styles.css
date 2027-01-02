@@ -150,6 +150,15 @@ corestone-sidebar { display: flex; flex-direction: column; min-height: 0; min-wi
 .nav-toggle { display: flex; align-items: center; justify-content: space-between; font-size: 12.5px; color: var(--muted); }
 .nav-scroll { overflow: auto; flex: 1; padding: 4px 6px 20px; }
 .nav-section { margin-top: 10px; }
+/* links to separate frontends: further views in the sidebar, administration in the profile menu */
+.ext-links { display: flex; flex-direction: column; gap: 2px; padding: 0 4px; }
+.ext-icon { width: 16px; height: 16px; flex: none; }
+.ext-link { display: flex; align-items: center; gap: 8px; padding: 5px 8px; border-radius: 6px; color: var(--text); text-decoration: none; }
+.ext-link:hover { background: var(--panel-2); }
+.header .profile { position: relative; display: inline-flex; }
+.header .profile > .btn::after { content: " ▾"; color: var(--muted); }
+.ui-menu .mi-section { display: contents; }
+.ui-menu .mi-section > .mi:first-child { border-top: 1px solid var(--border); margin-top: 4px; padding-top: 8px; }
 .nav-section > .nav-title { display: flex; align-items: center; justify-content: space-between; padding: 6px 8px 4px; font-size: 11px; font-weight: 700; letter-spacing: 0.7px; text-transform: uppercase; color: var(--muted); }
 .tree { list-style: none; margin: 0; padding: 0; }
 .tree li { margin: 0; }

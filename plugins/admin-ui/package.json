@@ -1,0 +1,17 @@
+{
+  "name": "corestone-admin-ui",
+  "private": true,
+  "license": "Apache-2.0",
+  "version": "0.1.0",
+  "description": "The plain Corestone admin: a frontend plugin, and the example to copy for your own",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "node build.mjs",
+    "watch": "node build.mjs --watch"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0",
+    "typescript": "^5.9.0"
+  }
+}

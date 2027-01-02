@@ -39,6 +39,7 @@ test("the first account is created on a new server and becomes admin", async ({ 
 test("an admin creates an account, which then signs in", async ({ page, browser }) => {
   await signIn(page, admin.email, admin.password);
   await page.locator("[data-test=user]").click();
+  await page.locator("[data-test=profile-account]").click();
   await expect(page.locator(".dialog h2")).toContainText("Your account");
   await page.locator("[data-test=manage]").click();
   const add = page.locator("[data-test=new-account]");
@@ -61,6 +62,7 @@ test("an admin creates an account, which then signs in", async ({ page, browser 
   await other.locator("[data-test=signin]").getByRole("button", { name: "Sign in" }).click();
   await expect(other.locator("[data-test=user]")).toHaveText(user.name);
   await other.locator("[data-test=user]").click();
+  await other.locator("[data-test=profile-account]").click();
   await expect(other.locator("[data-test=manage]")).toHaveCount(0); // users do not manage accounts
   await other.close();
 });
@@ -68,6 +70,7 @@ test("an admin creates an account, which then signs in", async ({ page, browser 
 test("a user renames themselves, changes the password and signs out", async ({ page }) => {
   await signIn(page, user.email, user.password);
   await page.locator("[data-test=user]").click();
+  await page.locator("[data-test=profile-account]").click();
   const profile = page.locator("[data-test=profile]");
   await profile.getByLabel("Name").fill("Robert User");
   await profile.getByRole("button", { name: "Save" }).click();
@@ -98,6 +101,7 @@ test("an admin resets a password, which ends that account's sessions", async ({ 
 
   await signIn(page, admin.email, admin.password);
   await page.locator("[data-test=user]").click();
+  await page.locator("[data-test=profile-account]").click();
   await page.locator("[data-test=manage]").click();
   const row = page.locator(`[data-test=account-row][data-email="${user.email}"]`);
   await row.locator("[data-test=reset-password]").click();
@@ -115,6 +119,7 @@ test("an admin resets a password, which ends that account's sessions", async ({ 
 test("an admin deletes an account, which can no longer sign in", async ({ page }) => {
   await signIn(page, admin.email, admin.password);
   await page.locator("[data-test=user]").click();
+  await page.locator("[data-test=profile-account]").click();
   await page.locator("[data-test=manage]").click();
   const mine = page.locator(`[data-test=account-row][data-email="${admin.email}"]`);
   await expect(mine.locator("[data-test=delete-account]")).toHaveCount(0); // never your own

@@ -52,25 +52,25 @@ func IsFieldType(t FieldType) bool {
 
 // EnumOption is one selectable enumeration value.
 type EnumOption struct {
-	Value        string         `json:"value"`
-	Label        string         `json:"label,omitempty"`
-	Presentation map[string]any `json:"presentation,omitempty"`
+	Value        string         `json:"value" doc:"The value that is stored." required:"true"`
+	Label        string         `json:"label,omitempty" doc:"The text shown for the value. Default: the value."`
+	Presentation map[string]any `json:"presentation,omitempty" doc:"How the option looks."`
 }
 
 // EnumSource makes an enumeration dynamic: its options are the artifacts
 // of one kind and of the given types, anywhere in the repository. A value
 // is the GUID of the chosen artifact.
 type EnumSource struct {
-	Kind  Kind     `json:"kind"`  // entry or document
-	Types []string `json:"types"` // the artifact types offered
+	Kind  Kind     `json:"kind" doc:"The kind of the artifacts offered." required:"true"`         // entry or document
+	Types []string `json:"types" doc:"The artifact types offered; at least one." required:"true"` // the artifact types offered
 	// Query narrows the options, in the query language: "folder:products/*
 	// AND NOT finished:true". It must parse; what it names is checked when
 	// the options are listed.
-	Query string `json:"query,omitempty"`
+	Query string `json:"query,omitempty" doc:"Narrows the options, in the query language: \"folder:products/* AND NOT finished:true\"."`
 	// Sort is the order of the options, first level first: a built-in
 	// field ("title", "hid", …) or a field id, with "~" in front for
 	// descending ("~title" is Z to A). Empty: by title.
-	Sort []string `json:"sort,omitempty"`
+	Sort []string `json:"sort,omitempty" doc:"The order of the options, first level first: \"title\", \"hid\" or a field id, with \"~\" in front for descending (\"~title\"). At most 3 levels. Default: by title."`
 }
 
 // SortOrder splits a sort level into the field and its direction: "~" in
@@ -127,22 +127,26 @@ func (s *EnumSource) Allows(kind Kind, typ string) bool {
 
 // Field is a schema field definition.
 type Field struct {
-	ID           string         `json:"id"`
-	Name         string         `json:"name,omitempty"`
-	Type         FieldType      `json:"type"`
-	Multiple     bool           `json:"multiple,omitempty"`
-	Required     bool           `json:"required,omitempty"`
-	Options      []EnumOption   `json:"options,omitempty"`
-	Extendable   bool           `json:"extendable,omitempty"`  // enum: values outside options allowed
-	Enum         string         `json:"enum,omitempty"`        // enum: enumeration id (configuration layout); resolved into Options
-	Source       *EnumSource    `json:"source,omitempty"`      // enum: the options are artifacts (dynamic enumeration)
-	Currency     string         `json:"currency,omitempty"`    // currency: ISO code
-	Workflow     string         `json:"workflow,omitempty"`    // workflow: definition id
-	TargetTypes  []string       `json:"targetTypes,omitempty"` // reference(s): allowed artifact types
-	Description  string         `json:"description,omitempty"`
-	Default      any            `json:"default,omitempty"`
-	Presentation map[string]any `json:"presentation,omitempty"`
-	Searchable   *bool          `json:"searchable,omitempty"`
+	ID   string    `json:"id" doc:"The key the value is stored under. 1 to 64 characters, without spaces, \"/\" and \".\"." required:"true"`
+	Name string    `json:"name,omitempty" doc:"The label shown to users. Default: the id."`
+	Type FieldType `json:"type" doc:"What kind of value the field holds." required:"true"`
+	// Removed marks a removal marker of a fields file ({"id": ..., "type":
+	// null}): the entry removes the inherited field of its id and defines
+	// nothing. It never reaches an effective schema.
+	Removed      bool           `json:"-"`
+	Multiple     bool           `json:"multiple,omitempty" doc:"The field holds a list of values."`
+	Required     bool           `json:"required,omitempty" doc:"An artifact cannot be saved without a value."`
+	Options      []EnumOption   `json:"options,omitempty" doc:"Type enum: the values to choose from, written in the field itself. Use either this, \"enum\" or \"source\"."`
+	Extendable   bool           `json:"extendable,omitempty" doc:"Type enum: users may enter values that are not among the options."`                                                                 // enum: values outside options allowed
+	Enum         string         `json:"enum,omitempty" doc:"Type enum: the id of an enumeration file (enums/<id>-enum.json) that holds the options."`                                                 // enum: enumeration id (configuration layout); resolved into Options
+	Source       *EnumSource    `json:"source,omitempty" doc:"Type enum: the options are artifacts, and the stored value is the chosen artifact. Replaces \"options\", \"enum\" and \"extendable\"."` // enum: the options are artifacts (dynamic enumeration)
+	Currency     string         `json:"currency,omitempty" doc:"Type currency: the ISO code, such as \"EUR\"."`                                                                                       // currency: ISO code
+	Workflow     string         `json:"workflow,omitempty" doc:"Type workflow: the id of the workflow file (workflows/<id>-workflow.json) whose states the field takes. Required for that type."`     // workflow: definition id
+	TargetTypes  []string       `json:"targetTypes,omitempty" doc:"Types reference and references: the artifact types that may be chosen. Absent: any."`                                              // reference(s): allowed artifact types
+	Description  string         `json:"description,omitempty" doc:"A help text for users."`
+	Default      any            `json:"default,omitempty" doc:"The value a new artifact starts with."`
+	Presentation map[string]any `json:"presentation,omitempty" doc:"How the field looks."`
+	Searchable   *bool          `json:"searchable,omitempty" doc:"Whether the full-text search covers the field. Default: true."`
 }
 
 // ValidateDefinition checks a field definition itself.

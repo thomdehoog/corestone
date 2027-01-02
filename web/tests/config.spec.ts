@@ -86,3 +86,65 @@ test("extendable enumerations suggest the values in use", async ({ page }) => {
   await expect(field.locator('.enum-option[data-value="known"]')).toBeVisible();
   await expect(field.locator(`.enum-option[data-value="custom-${id}"]`)).toBeVisible();
 });
+
+test("a configured default folder is pre-selected when creating", async ({ page }) => {
+  // proj is a project of its own; its default folder is relative to the
+  // project, also when the artifact is created further down.
+  const proj = `${folder}/proj`;
+  await putConfig(proj, "entries/types.json", { defaultFolder: "items", types: [
+    { id: "story", displayName: "Story" },
+    { id: "defect", displayName: "Defect", defaultFolder: `/${proj}/triage/new` }] });
+  await page.goto(`/folder/${proj}/deep`);
+  await page.locator("[data-test=new]").click();
+  await page.locator("[data-test=new-entry]").click();
+  await page.locator(".type-card[data-type=story]").click();
+  await expect(page.locator("#new-path")).toHaveValue(`${proj}/items`);
+  await page.locator("#new-title").fill(`Story ${id}`);
+  await page.locator("[data-test=create]").click();
+  await expect(page).toHaveURL(new RegExp(`folder=${encodeURIComponent(proj + "/items")}`));
+
+  // A type's own setting wins, and a leading "/" counts from the repository root.
+  await page.goto(`/folder/${proj}/deep`);
+  await page.locator("[data-test=new]").click();
+  await page.locator("[data-test=new-entry]").click();
+  await page.locator(".type-card[data-type=defect]").click();
+  await expect(page.locator("#new-path")).toHaveValue(`${proj}/triage/new`);
+  // It is a default only: another folder can be chosen and is kept.
+  await page.locator("#new-path").fill(`${proj}/elsewhere`);
+  await page.locator("#new-title").fill(`Defect ${id}`);
+  await page.locator("[data-test=create]").click();
+  await expect(page).toHaveURL(new RegExp(`folder=${encodeURIComponent(proj + "/elsewhere")}`));
+
+  // Without a setting the artifact is saved where it is created.
+  await page.goto(`/folder/${folder}`);
+  await page.locator("[data-test=new]").click();
+  await page.locator("[data-test=new-entry]").click();
+  await page.locator(".type-card[data-type=note]").click();
+  await expect(page.locator("#new-path")).toHaveValue(folder);
+});
+
+test("new link and comment: required fields above the built-in ones, the others below", async ({ page }) => {
+  const proj = `${folder}/order`;
+  await putConfig(proj, "links/types.json", { types: [{ id: "traces", displayName: "traces" }] });
+  await putConfig(proj, "links/traces-fields.json", { fields: [
+    { id: "note", name: "Note", type: "text" },
+    { id: "reason", name: "Reason", type: "text", required: true },
+    { id: "weight", name: "Weight", type: "integer", required: true },
+    { id: "extra", name: "Extra", type: "text" }] });
+  await putConfig(proj, "comments/types.json", { types: [{ id: "remark", displayName: "Remark" }] });
+  await putConfig(proj, "comments/fields.json", { fields: [
+    { id: "audience", name: "Audience", type: "text" },
+    { id: "topic", name: "Topic", type: "text", required: true }] });
+  // the labels of the form, top to bottom (without the mark of a required field)
+  const labels = async () => (await page.locator(".dialog form .field > label").allTextContents()).map((t) => t.replace("*", "").trim());
+  await page.goto(`/folder/${proj}`);
+  await page.locator("[data-test=new]").click();
+  await page.locator("[data-test=new-link]").click();
+  await page.locator(".type-card[data-type=traces]").click();
+  expect(await labels()).toEqual(["Reason", "Weight", "Source", "Target", "Note", "Extra"]);
+  await page.keyboard.press("Escape");
+  await page.locator("[data-test=new]").click();
+  await page.locator("[data-test=new-comment]").click();
+  await page.locator(".type-card[data-type=remark]").click();
+  expect(await labels()).toEqual(["Topic", "On", "Text", "Audience"]);
+});

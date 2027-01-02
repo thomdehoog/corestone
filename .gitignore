@@ -6,6 +6,8 @@ web/drawio/
 web/test-results/
 web/playwright-report/
 web/shots/
+plugins/*/node_modules/
+plugins/*/dist/
 
 # distrobox home-directory artifacts
 /.ssh/

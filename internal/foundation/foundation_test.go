@@ -43,7 +43,7 @@ func obj(t *testing.T, s string) *ojson.Object {
 
 // linkTypes is the root links/types.json of the test domain.
 const linkTypes = `{"types":[
-	{"id":"verifies","reverseName":"verified by","sourceTypes":["testcase"],"targetTypes":["requirement"],"cardinality":"many-to-one","fields":["coverage"]},
+	{"id":"verifies","reverseName":"verified by","sourceTypes":["testcase"],"targetTypes":["requirement"],"cardinality":"many-to-one"},
 	{"id":"related"}]}`
 
 // seedCommits is the number of commits seed makes (one per file).
@@ -56,15 +56,14 @@ func seed(t *testing.T, f *Foundation) {
 		"transitions":[{"id":"submit","name":"Send to review","from":"open","to":"review"},{"id":"approve","from":"review","to":"done"},
 			{"id":"wave","from":"review","to":"done"},{"id":"reject","from":"review","to":"open"}]}`)
 	put("entries/enums/priority-enum.json", `{"options":[{"value":"low"},{"value":"medium"},{"value":"high"}]}`)
-	put("entries/fields.json", `{"fields":[{"id":"priority","name":"Priority","type":"enum","enum":"priority"},
+	put("entries/requirement-fields.json", `{"fields":[{"id":"priority","name":"Priority","type":"enum","enum":"priority","required":true},
 		{"id":"rationale","type":"multiline"},{"id":"effort","type":"integer"},{"id":"owner","type":"reference"},{"id":"spec","type":"hyperlink"},
 		{"id":"status","name":"Status","type":"workflow","workflow":"dev"}]}`)
 	put("entries/types.json", `{"types":[
-		{"id":"requirement","displayName":"Requirement","hid":{"prefix":"REQ"},
-		 "fields":[{"id":"priority","required":true},"rationale","effort","owner","spec","status"]},
+		{"id":"requirement","displayName":"Requirement","hid":{"prefix":"REQ"}},
 		{"id":"testcase","hid":{"prefix":"TC","digits":3}}]}`)
 	put("documents/types.json", `{"types":[{"id":"spec","hid":{"prefix":"SPEC"}}]}`)
-	put("links/fields.json", `{"fields":[{"id":"coverage","type":"enum","options":[{"value":"full"},{"value":"partial"}]}]}`)
+	put("links/verifies-fields.json", `{"fields":[{"id":"coverage","type":"enum","options":[{"value":"full"},{"value":"partial"}]}]}`)
 	put("links/types.json", linkTypes)
 	put("comments/types.json", `{"types":[{"id":"comment"}]}`)
 }
@@ -376,7 +375,7 @@ func TestLifecycle(t *testing.T) {
 	}
 
 	// move: identity, metadata locality and attachments follow
-	putConfig(t, f, "archive", "entries/types.json", `{"types":[{"id":"requirement","fields":["reason"]}]}`)
+	putConfig(t, f, "archive", "entries/types.json", `{"types":[{"id":"requirement"}]}`)
 	putConfig(t, f, "archive", "entries/fields.json", `{"fields":[{"id":"reason","type":"text"}]}`)
 	mv, err := f.MoveArtifact(ctx, r1.Meta.GUID, "archive/2026")
 	if err != nil {
@@ -649,12 +648,12 @@ func TestConfigFiles(t *testing.T) {
 
 	// A reference to something not written yet is accepted with a warning,
 	// and the warning clears once the definition exists.
-	res := putConfig(t, f, "tasks", "entries/types.json", `{"inheritance":"off","types":[{"id":"task","fields":["size","status"]}]}`)
-	if len(res.Warnings) != 2 || res.Path != "tasks/.corestone/config/entries/types.json" || res.ETag == "" {
+	putConfig(t, f, "tasks", "entries/types.json", `{"inheritance":"off","types":[{"id":"task"}]}`)
+	res := putConfig(t, f, "tasks", "entries/fields.json", `{"fields":[{"id":"size","type":"integer"},{"id":"status","type":"workflow","workflow":"task"}]}`)
+	if len(res.Warnings) != 1 || res.Path != "tasks/.corestone/config/entries/fields.json" || res.ETag == "" {
 		t.Fatalf("write %+v", res)
 	}
-	putConfig(t, f, "tasks", "entries/workflows/task-workflow.json", `{"states":["open","done"],"transitions":[{"id":"finish","from":"open","to":"done"}]}`)
-	if res := putConfig(t, f, "tasks", "entries/fields.json", `{"fields":[{"id":"size","type":"integer"},{"id":"status","type":"workflow","workflow":"task"}]}`); len(res.Warnings) != 0 {
+	if res := putConfig(t, f, "tasks", "entries/workflows/task-workflow.json", `{"states":["open","done"],"transitions":[{"id":"finish","from":"open","to":"done"}]}`); len(res.Warnings) != 0 {
 		t.Fatalf("warnings after completing the configuration: %+v", res.Warnings)
 	}
 	types, err := f.Types(ctx, "tasks/sprint")
@@ -697,16 +696,59 @@ func TestConfigFiles(t *testing.T) {
 	if _, err := f.PutConfig(ctx, "tasks", "entries/fields.json", []byte(`{"fields":[]}`), "stale"); !errors.Is(err, model.ErrPrecondition) {
 		t.Fatalf("stale write: %v", err)
 	}
-	warnings, err := f.DeleteConfig(ctx, "tasks", "entries/fields.json", etag)
-	if err != nil || len(warnings) != 2 || !strings.Contains(warnings[0].Message, `"size"`) || !strings.Contains(warnings[1].Message, `"status"`) {
-		t.Fatalf("delete leaves a dangling field: %+v %v", warnings, err)
+	// Deleting what a field refers to leaves the reference dangling, and is reported.
+	warnings, err := f.DeleteConfig(ctx, "tasks", "entries/workflows/task-workflow.json", "")
+	if err != nil || len(warnings) != 1 || !strings.Contains(warnings[0].Message, `field "status" of type "task" uses workflow "task"`) {
+		t.Fatalf("delete leaves a dangling workflow: %+v %v", warnings, err)
+	}
+	if warnings, err := f.DeleteConfig(ctx, "tasks", "entries/fields.json", etag); err != nil || len(warnings) != 0 {
+		t.Fatalf("delete of the fields: %+v %v", warnings, err)
 	}
 	if _, err := f.DeleteConfig(ctx, "tasks", "entries/fields.json", ""); !errors.Is(err, model.ErrNotFound) {
 		t.Fatalf("second delete: %v", err)
 	}
 	files, err := f.ConfigFiles(ctx, "tasks", false)
-	if err != nil || len(files) != 2 {
+	if err != nil || len(files) != 1 {
 		t.Fatalf("files %+v %v", files, err)
+	}
+}
+
+// Removal markers ("type": null) take an inherited type or field out of a
+// folder: saving warns about artifacts that still use a removed type, and the
+// type can no longer be created there.
+func TestRemovalMarkersOnSave(t *testing.T) {
+	f := open(t)
+	ctx := context.Background()
+	seed(t, f)
+	create(t, f, model.KindEntry, `{"path":"lab/a","type":"testcase","title":"T"}`)
+	r := create(t, f, model.KindEntry, `{"path":"lab","type":"requirement","title":"R","fields":{"priority":"low","effort":3}}`)
+
+	res := putConfig(t, f, "lab", "entries/types.json", `{"types":[{"id":"testcase","type":null}]}`)
+	if len(res.Warnings) != 1 || !strings.Contains(res.Warnings[0].Message, `type "testcase" is removed here, but 1 artifact(s)`) {
+		t.Fatalf("warnings %+v", res.Warnings)
+	}
+	if _, err := f.CreateArtifact(ctx, model.KindEntry, obj(t, `{"path":"lab/b","type":"testcase","title":"T2"}`)); !errors.Is(err, model.ErrValidation) {
+		t.Fatalf("a removed type was created: %v", err)
+	}
+	create(t, f, model.KindEntry, `{"path":"other","type":"testcase","title":"T3"}`)
+
+	// A removed field is no longer part of the type there: the required
+	// priority is not asked for, and the stored value stays in the artifact.
+	if res := putConfig(t, f, "lab", "entries/requirement-fields.json", `{"fields":[{"id":"priority","type":null}]}`); len(res.Warnings) != 0 {
+		t.Fatalf("warnings %+v", res.Warnings)
+	}
+	s, err := f.EffectiveSchema(ctx, "requirement", "lab")
+	if err != nil || s.Field("priority") != nil || s.Field("effort") == nil {
+		t.Fatalf("schema in lab: %+v %v", s, err)
+	}
+	create(t, f, model.KindEntry, `{"path":"lab","type":"requirement","title":"R2"}`)
+	if got, err := f.Get(ctx, r.Meta.GUID); err != nil || got.Data.Object("fields").String("priority") != "low" {
+		t.Fatalf("the stored value of a removed field: %+v %v", got, err)
+	}
+	// A marker that removes nothing is saved with a warning.
+	if res := putConfig(t, f, "lab", "entries/fields.json", `{"fields":[{"id":"nothing","type":null}]}`); len(res.Warnings) != 1 ||
+		!strings.Contains(res.Warnings[0].Message, `removes field "nothing", which is not inherited here`) {
+		t.Fatalf("warnings %+v", res.Warnings)
 	}
 }
 
@@ -748,10 +790,9 @@ func TestEnforcement(t *testing.T) {
 
 	// A field removed from the configuration stays on existing artifacts:
 	// kept unchanged on save, not changeable, removable.
-	putConfig(t, f, "", "entries/types.json", `{"types":[
-		{"id":"requirement","displayName":"Requirement","hid":{"prefix":"REQ"},
-		 "fields":[{"id":"priority","required":true},"rationale","owner","spec","status"]},
-		{"id":"testcase","hid":{"prefix":"TC","digits":3}}]}`)
+	putConfig(t, f, "", "entries/requirement-fields.json", `{"fields":[{"id":"priority","name":"Priority","type":"enum","enum":"priority","required":true},
+		{"id":"rationale","type":"multiline"},{"id":"owner","type":"reference"},{"id":"spec","type":"hyperlink"},
+		{"id":"status","name":"Status","type":"workflow","workflow":"dev"}]}`)
 	if _, err := f.UpdateArtifact(ctx, r.Meta.GUID, "", obj(t, `{"title":"R renamed"}`)); err != nil {
 		t.Fatalf("save with a field no longer defined: %v", err)
 	}
@@ -763,10 +804,9 @@ func TestEnforcement(t *testing.T) {
 	}
 
 	// A field made required later is enforced on the next save.
-	putConfig(t, f, "", "entries/types.json", `{"types":[
-		{"id":"requirement","displayName":"Requirement","hid":{"prefix":"REQ"},
-		 "fields":[{"id":"priority","required":true},{"id":"rationale","required":true},"owner","spec","status"]},
-		{"id":"testcase","hid":{"prefix":"TC","digits":3}}]}`)
+	putConfig(t, f, "", "entries/requirement-fields.json", `{"fields":[{"id":"priority","name":"Priority","type":"enum","enum":"priority","required":true},
+		{"id":"rationale","type":"multiline","required":true},{"id":"owner","type":"reference"},{"id":"spec","type":"hyperlink"},
+		{"id":"status","name":"Status","type":"workflow","workflow":"dev"}]}`)
 	_, err = f.UpdateArtifact(ctx, r.Meta.GUID, "", obj(t, `{"title":"R again"}`))
 	invalid("save without a field made required later", err)
 	if _, err := f.UpdateArtifact(ctx, r.Meta.GUID, "", obj(t, `{"title":"R again","fields":{"rationale":"now given"}}`)); err != nil {
@@ -810,5 +850,78 @@ func TestEnforcement(t *testing.T) {
 	}
 	if !found["unknown-type "+g] {
 		t.Fatalf("validation missed the pushed artifact of an undefined type: %+v", issues)
+	}
+}
+
+// A configuration file sent on a single line is stored in the repository's
+// format; one sent with line breaks keeps the layout its author chose.
+func TestConfigFilesAreFormatted(t *testing.T) {
+	f := open(t)
+	ctx := context.Background()
+	const want = "{\n  \"types\": [\n    {\n      \"id\": \"note\",\n      \"displayName\": \"Note\"\n    }\n  ]\n}\n"
+	own := "{\"types\": [\n  {\"id\": \"note\", \"displayName\": \"Note\"}\n]}\n"
+	for sent, stored := range map[string]string{
+		`{"types":[{"id":"note","displayName":"Note"}]}`:        want, // one line: formatted
+		`{"types":[{"id":"note","displayName":"Note"}]}` + "\n": want, // a line break at the end is no layout
+		own: own, // the author's layout: kept
+	} {
+		res := putConfig(t, f, "lab", "entries/types.json", sent)
+		data, sha, err := f.ConfigFile(ctx, "lab", "entries/types.json")
+		if err != nil || string(data) != stored || sha != res.ETag {
+			t.Fatalf("sent %q: stored %q (etag %s, answered %s), %v", sent, data, sha, res.ETag, err)
+		}
+	}
+	// a layout is kept for icons too, and still checked
+	dot := "<svg xmlns=\"http://www.w3.org/2000/svg\">\n<g><circle r=\"6\"/></g>\n</svg>\n"
+	putConfig(t, f, "lab", "icons/own.svg", dot)
+	if data, _, _ := f.ConfigFile(ctx, "lab", "icons/own.svg"); string(data) != dot {
+		t.Fatalf("stored %q", data)
+	}
+	if _, err := f.PutConfig(ctx, "lab", "entries/types.json", []byte("{\"types\": [\n  {\"id\": \"note\", \"fields\": []}\n]}"), ""); !errors.Is(err, model.ErrValidation) {
+		t.Fatalf("an invalid file with a layout passed: %v", err)
+	}
+	// Icons too: an element per line.
+	res := putConfig(t, f, "lab", "icons/dot.svg", `<svg xmlns="http://www.w3.org/2000/svg"><g><circle r="6"/></g></svg>`)
+	if data, sha, err := f.ConfigFile(ctx, "lab", "icons/dot.svg"); err != nil || sha != res.ETag ||
+		string(data) != "<svg xmlns=\"http://www.w3.org/2000/svg\">\n  <g>\n    <circle r=\"6\"/>\n  </g>\n</svg>\n" {
+		t.Fatalf("stored %q, %v", data, err)
+	}
+	// A one-line save over any stored file is formatted.
+	putConfig(t, f, "lab", "entries/types.json", `{"types":[{"id":"note","displayName":"Note"},{"id":"memo"}]}`)
+	if data, _, _ := f.ConfigFile(ctx, "lab", "entries/types.json"); !strings.Contains(string(data), "    {\n      \"id\": \"memo\"\n    }\n") {
+		t.Fatalf("stored %q", data)
+	}
+}
+
+// A preview answers what a save would, without writing anything.
+func TestPreviewConfig(t *testing.T) {
+	f := open(t)
+	ctx := context.Background()
+	seed(t, f)
+	before, _, err := f.ConfigFile(ctx, "", "entries/types.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// invalid: the reason a save would give
+	if _, err := f.PreviewConfig(ctx, "lab", "entries/types.json", []byte(`{"types":[{"id":"x","fields":[]}]}`)); !errors.Is(err, model.ErrValidation) {
+		t.Fatalf("an invalid file passed: %v", err)
+	}
+	// valid, with a typo in an icon name and an enumeration nobody defines
+	w, err := f.PreviewConfig(ctx, "lab", "entries/types.json", []byte(`{"types":[{"id":"memo","presentation":{"icon":"no-such-icon"}}]}`))
+	if err != nil || len(w) != 1 || !strings.Contains(w[0].Message, `type "memo" uses icon "no-such-icon", which is not defined`) {
+		t.Fatalf("warnings %+v %v", w, err)
+	}
+	w, err = f.PreviewConfig(ctx, "lab", "entries/memo-fields.json", []byte(`{"fields":[{"id":"tone","name":"Tone","type":"enum","enum":"tone"}]}`))
+	if err != nil || len(w) == 0 {
+		t.Fatalf("warnings %+v %v", w, err)
+	}
+	// a candidate for an existing file replaces it in the check
+	w, err = f.PreviewConfig(ctx, "", "entries/types.json", before)
+	if err != nil || len(w) != 0 {
+		t.Fatalf("the stored file has warnings: %+v %v", w, err)
+	}
+	// nothing was written
+	if _, _, err := f.ConfigFile(ctx, "lab", "entries/types.json"); !errors.Is(err, model.ErrNotFound) {
+		t.Fatalf("the preview wrote a file: %v", err)
 	}
 }

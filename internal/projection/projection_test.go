@@ -59,7 +59,7 @@ func TestSyncReplayAndRebuildAgree(t *testing.T) {
 	ctx := context.Background()
 	g1, g2, l1, c1 := model.NewGUID(), model.NewGUID(), model.NewGUID(), model.NewGUID()
 
-	commit(t, repo, "config", gitx.Op{Path: ".corestone/config/entries/types.json", Content: []byte(`{"types":[{"id":"req","hid":{"prefix":"REQ"},"fields":["prio","status"]}]}`)},
+	commit(t, repo, "config", gitx.Op{Path: ".corestone/config/entries/types.json", Content: []byte(`{"types":[{"id":"req","hid":{"prefix":"REQ"}}]}`)},
 		gitx.Op{Path: ".corestone/config/entries/fields.json", Content: []byte(`{"fields":[{"id":"prio","type":"text"},{"id":"status","type":"workflow","workflow":"dev"}]}`)},
 		gitx.Op{Path: ".corestone/config/entries/workflows/dev-workflow.json", Content: []byte(`{"states":["open","done"],"transitions":[{"id":"finish","from":"open","to":"done"}]}`)},
 		gitx.Op{Path: ".corestone/config/links/types.json", Content: []byte(`{"types":[{"id":"refines"}]}`)},
@@ -371,7 +371,7 @@ func TestConfigCacheSurvivesCancelledRequest(t *testing.T) {
 	p, repo := testDB(t)
 	ctx := context.Background()
 	commit(t, repo, "config",
-		gitx.Op{Path: ".corestone/config/entries/types.json", Content: []byte(`{"types":[{"id":"req","hid":{"prefix":"R"},"fields":[{"id":"status"}]}]}`)},
+		gitx.Op{Path: ".corestone/config/entries/types.json", Content: []byte(`{"types":[{"id":"req","hid":{"prefix":"R"}}]}`)},
 		gitx.Op{Path: ".corestone/config/entries/fields.json", Content: []byte(`{"fields":[{"id":"status","type":"workflow","workflow":"dev"}]}`)},
 		gitx.Op{Path: ".corestone/config/entries/workflows/dev-workflow.json", Content: []byte(`{"initial":"open","states":["open"]}`)})
 	if err := p.Sync(ctx); err != nil {

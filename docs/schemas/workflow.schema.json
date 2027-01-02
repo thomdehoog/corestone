@@ -1,0 +1,172 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "<kind>/workflows/<id>-workflow.json",
+  "type": "object",
+  "properties": {
+    "id": {
+      "description": "Optional. Given, it must be the id in the file name.",
+      "type": "string"
+    },
+    "type": {
+      "description": "Optional: the type a type-specific workflow belongs to.",
+      "type": "string"
+    },
+    "name": {
+      "description": "The name shown to users.",
+      "type": "string"
+    },
+    "description": {
+      "description": "What the workflow is for.",
+      "type": "string"
+    },
+    "initial": {
+      "description": "The state a new artifact starts in. Default: the first state.",
+      "type": "string"
+    },
+    "states": {
+      "description": "The states, in the order they are shown. A state is an object, or just its id as a string.",
+      "type": "array",
+      "items": {
+        "anyOf": [
+          {
+            "type": "string",
+            "description": "Just the state's id."
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "description": "The value that is stored.",
+                "type": "string"
+              },
+              "name": {
+                "description": "The name shown to users. Default: the id.",
+                "type": "string"
+              },
+              "presentation": {
+                "type": "object",
+                "description": "How the state looks.",
+                "properties": {
+                  "icon": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{1,255}$",
+                    "description": "The name of an icon: the file icons/<name>.svg of this folder or a folder above. Not a file name or address."
+                  },
+                  "color": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "The foreground colour, as a CSS colour: \"#d6455d\", \"rebeccapurple\", \"rgb(10 20 30)\"."
+                  },
+                  "backgroundColor": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "The colour behind the icon, as a CSS colour. Without an icon, a square of this colour is shown."
+                  }
+                }
+              },
+              "final": {
+                "description": "Work ends here: artifacts in this state count as done.",
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          }
+        ]
+      },
+      "minItems": 1
+    },
+    "transitions": {
+      "description": "The allowed moves between states.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "description": "Names the transition within the workflow.",
+            "type": "string"
+          },
+          "name": {
+            "description": "The text of the action shown to users. Default: the id.",
+            "type": "string"
+          },
+          "from": {
+            "description": "The states the transition leads away from: one state id, a list of them, or \"*\" for every state.",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "minItems": 1
+              }
+            ]
+          },
+          "to": {
+            "description": "The state the transition leads to.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "from",
+          "to"
+        ]
+      }
+    }
+  },
+  "required": [
+    "states"
+  ],
+  "examples": [
+    {
+      "name": "Task",
+      "initial": "open",
+      "states": [
+        {
+          "id": "open",
+          "name": "Open"
+        },
+        {
+          "id": "review",
+          "name": "In review",
+          "presentation": {
+            "color": "#b7791f"
+          }
+        },
+        {
+          "id": "done",
+          "name": "Done",
+          "final": true
+        }
+      ],
+      "transitions": [
+        {
+          "id": "submit",
+          "name": "Submit for review",
+          "from": "open",
+          "to": "review"
+        },
+        {
+          "id": "approve",
+          "name": "Approve",
+          "from": "review",
+          "to": "done"
+        },
+        {
+          "id": "reopen",
+          "name": "Reopen",
+          "from": [
+            "review",
+            "done"
+          ],
+          "to": "open"
+        }
+      ]
+    }
+  ]
+}

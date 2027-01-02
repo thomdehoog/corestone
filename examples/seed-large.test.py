@@ -34,23 +34,24 @@ class RecordingClient(seed.Client):
         return ["/".join(parts[:i]) for i in range(1, len(parts) + 1)]
 
     def definition(self, folder, kind, type_id):
+        # Every type has the universal fields of its kind (fields.json) and
+        # its own (<type>-fields.json); a type does not list them.
         definition = {}
         fields = {}
-        refs = []
         for scope in self.lineage(folder):
             types = self.configuration.get((scope, f"{kind}/types.json"), {})
             if types.get("inheritance") == "off":
-                definition, fields, refs = {}, {}, []
+                definition, fields = {}, {}
             for field in self.configuration.get((scope, f"{kind}/fields.json"), {}).get("fields", []):
                 fields[field["id"]] = field
             for item in types.get("types", []):
                 if item["id"] == type_id:
+                    assert "fields" not in item, (scope, type_id)
                     definition.update(item)
-                    refs.extend(item.get("fields", []))
             for field in self.configuration.get((scope, f"{kind}/{type_id}-fields.json"), {}).get("fields", []):
                 fields[field["id"]] = field
         assert definition, (folder, kind, type_id)
-        return definition, fields, refs
+        return definition, fields
 
     def named(self, folder, kind, role, type_id, name):
         for scope in reversed(self.lineage(folder)):
@@ -80,7 +81,7 @@ class RecordingClient(seed.Client):
                 assert self.artifacts[body["parent"]]["subject"] == body["subject"]
         else:
             folder = body["path"]
-        definition, fields, refs = self.definition(folder, kind, body["type"])
+        definition, fields = self.definition(folder, kind, body["type"])
         for name, value in body.get("fields", {}).items():
             assert name in fields, (folder, name)
             field = fields[name]
@@ -89,11 +90,10 @@ class RecordingClient(seed.Client):
                 options = {item["value"] for item in enum["options"]}
                 for item in value if field.get("multiple") else [value]:
                     assert item in options or enum.get("extendable"), (folder, name, item, options)
-        for ref in refs:
-            if isinstance(ref, dict) and ref.get("required"):
-                assert ref["id"] in body["fields"]
-        for ref in refs:  # a workflow is a field of the type; its definition is found from the folder
-            field = fields[ref["id"] if isinstance(ref, dict) else ref]
+        for field in fields.values():
+            if field.get("required"):
+                assert field["id"] in body["fields"]
+        for field in fields.values():  # a workflow is a field of the type; its definition is found from the folder
             if field["type"] == "workflow":
                 assert field["id"] not in body.get("fields", {}), "a state is set by transitions only"
                 wf = self.named(folder, kind, "workflow", body["type"], field["workflow"])
@@ -127,8 +127,8 @@ class RecordingClient(seed.Client):
     def advance(self, guid, field_id, depth):
         artifact = self.artifacts[guid]
         kind = "documents" if "content" in artifact else "entries"
-        _, fields, refs = self.definition(artifact["path"], kind, artifact["type"])
-        assert field_id in [ref["id"] if isinstance(ref, dict) else ref for ref in refs], (artifact["type"], field_id)
+        _, fields = self.definition(artifact["path"], kind, artifact["type"])
+        assert field_id in fields, (artifact["type"], field_id)
         assert fields[field_id]["type"] == "workflow", fields[field_id]
         wf = self.named(artifact["path"], kind, "workflow", artifact["type"], fields[field_id]["workflow"])
         assert 0 < depth < len(wf["states"])

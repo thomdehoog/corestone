@@ -55,6 +55,18 @@ func (s *Server) admin(h http.HandlerFunc) http.HandlerFunc {
 	})
 }
 
+// configAdmin lets only admins change the configuration. Without accounts
+// (-auth none, for testing) there are no roles and the API stays open.
+func (s *Server) configAdmin(h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if s.Accounts != nil && !accounts.FromContext(r.Context()).IsAdmin() {
+			writeError(w, http.StatusForbidden, "only admins change the configuration")
+			return
+		}
+		h(w, r)
+	}
+}
+
 func sessionToken(r *http.Request) string {
 	if c, err := r.Cookie(sessionCookie); err == nil {
 		return c.Value

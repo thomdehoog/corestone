@@ -10,6 +10,7 @@ import (
 	"github.com/thomdehoog/corestone/internal/gitx"
 	"github.com/thomdehoog/corestone/internal/model"
 	"github.com/thomdehoog/corestone/internal/ojson"
+	"github.com/thomdehoog/corestone/internal/scanner"
 )
 
 // ConfigWrite is the result of storing a configuration file.
@@ -17,7 +18,9 @@ type ConfigWrite struct {
 	Path string `json:"path"`
 	ETag string `json:"etag"`
 	// Warnings are references in the folder's configuration that do not
-	// resolve yet, such as fields named by types.json but not defined.
+	// resolve yet, such as a field naming an enumeration no file defines,
+	// removed types that artifacts in the folder still use, and universal
+	// fields that replace a type's own definition from a folder above.
 	Warnings []model.ConfigProblem `json:"warnings"`
 }
 
@@ -65,24 +68,36 @@ func (f *Foundation) PutConfig(ctx context.Context, scope, rel string, body []by
 	if err != nil {
 		return nil, err
 	}
-	name, _, err := model.ParseConfigFile(rel, body)
+	name, parsed, err := model.ParseConfigFile(rel, body)
 	if err != nil {
 		return nil, err
 	}
-	// Icons are stored as sent; JSON files keep the repository's formatting.
+	// Text with line breaks has a layout its author chose, and is stored as
+	// sent: keys may share a line where that reads better. Text on a single
+	// line (what scripts and API clients send) has none and is written in the
+	// repository's format: JSON indented with one value per line, icons with
+	// one element per line. Either way a later change shows in the history as
+	// the lines that changed.
 	var obj *ojson.Object
-	if name.Role != model.RoleIcon {
-		if obj, err = ojson.ParseObject(body); err != nil {
+	if bytes.Contains(bytes.TrimSpace(body), []byte("\n")) {
+		// as sent
+	} else if name.Role == model.RoleIcon {
+		if body, err = model.FormatIcon(body); err != nil {
+			return nil, err
+		}
+		if len(body) > model.MaxIconSize {
+			return nil, model.Invalid("icon must be an SVG file of at most %d KiB", model.MaxIconSize>>10)
+		}
+	} else {
+		if obj, err = ojson.ParseBody(body); err != nil {
 			return nil, model.Invalid("%v", err)
 		}
 	}
 	var etag string
 	_, err = f.write(ctx, false, func(t *txn) (*changeset, error) {
-		style := ojson.DefaultStyle
 		verb := "created"
 		old, sha, err := t.f.Repo.ReadPath(t.ctx, t.head, path)
 		if err == nil {
-			style = ojson.DetectStyle(old)
 			verb = "updated"
 		} else if !errors.Is(err, gitx.ErrNotFound) {
 			return nil, err
@@ -92,7 +107,7 @@ func (f *Foundation) PutConfig(ctx context.Context, scope, rel string, body []by
 		}
 		content := body
 		if obj != nil {
-			content = encode(obj, style)
+			content = encode(obj, ojson.DefaultStyle)
 		}
 		etag = gitx.BlobSHA(content)
 		if bytes.Equal(content, old) {
@@ -108,11 +123,33 @@ func (f *Foundation) PutConfig(ctx context.Context, scope, rel string, body []by
 	if err != nil {
 		return nil, err
 	}
-	warnings, err := f.configWarnings(ctx, scope)
+	problems, err := f.DB.ConfigProblems(ctx)
+	if err != nil {
+		return nil, err
+	}
+	cfg, err := f.DB.Config(ctx)
+	if err != nil {
+		return nil, err
+	}
+	warnings, err := f.saveWarnings(ctx, cfg, problems, scope, path, name, parsed)
 	if err != nil {
 		return nil, err
 	}
 	return &ConfigWrite{Path: path, ETag: etag, Warnings: warnings}, nil
+}
+
+// ConfigAnalysis resolves the configuration in effect in a folder, with the
+// file each entry comes from, what it replaces and what was removed.
+func (f *Foundation) ConfigAnalysis(ctx context.Context, folder string) (*model.ConfigAnalysis, error) {
+	folder, err := model.CleanFolder(folder)
+	if err != nil {
+		return nil, err
+	}
+	cfg, err := f.DB.Config(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return cfg.Analysis(folder), nil
 }
 
 // configWarnings lists unresolved references reported for files of scope.
@@ -121,6 +158,10 @@ func (f *Foundation) configWarnings(ctx context.Context, scope string) ([]model.
 	if err != nil {
 		return nil, err
 	}
+	return scopeProblems(problems, scope), nil
+}
+
+func scopeProblems(problems []model.ConfigProblem, scope string) []model.ConfigProblem {
 	prefix := model.ConfigPath(scope, "") + "/"
 	out := []model.ConfigProblem{}
 	for _, p := range problems {
@@ -128,7 +169,69 @@ func (f *Foundation) configWarnings(ctx context.Context, scope string) ([]model.
 			out = append(out, p)
 		}
 	}
-	return out, nil
+	return out
+}
+
+// saveWarnings lists what a file, saved into a configuration, leaves worth
+// a look: the folder's references that do not resolve, removed types that
+// artifacts still use, and universal fields that replace a type's own
+// definition from a folder above.
+func (f *Foundation) saveWarnings(ctx context.Context, cfg *model.ConfigIndex, problems []model.ConfigProblem,
+	scope, path string, name model.ConfigName, parsed any) ([]model.ConfigProblem, error) {
+	warnings := scopeProblems(problems, scope)
+	// Removing a type that artifacts still use is allowed, and said: they
+	// stay in the repository, but their type is not defined there any more.
+	if tf, ok := parsed.(*model.TypesFile); ok {
+		var inUse map[string]map[string]int
+		for _, t := range tf.Types {
+			if !t.Removed {
+				continue
+			}
+			if inUse == nil {
+				var err error
+				if inUse, err = f.DB.TypesInUse(ctx, scope); err != nil {
+					return nil, err
+				}
+			}
+			if n := inUse[string(name.Kind)][t.Schema.Type]; n > 0 {
+				warnings = append(warnings, model.ConfigProblem{Path: path,
+					Message: fmt.Sprintf("type %q is removed here, but %d artifact(s) in this folder and below still use it", t.Schema.Type, n)})
+			}
+		}
+	}
+	// A universal field that replaces a type's own definition from a folder
+	// above is what the configuration says, and may not be what was meant.
+	if name.Role == model.RoleFields && name.Name == "" {
+		warnings = append(warnings, cfg.Shadowing(scope, name.Kind)...)
+	}
+	return warnings, nil
+}
+
+// PreviewConfig checks a candidate for a configuration file without writing
+// it: an invalid file is refused with the reason a save would give, and a
+// valid one answers the warnings a save would answer, resolved against the
+// configuration as it would then be.
+func (f *Foundation) PreviewConfig(ctx context.Context, scope, rel string, body []byte) ([]model.ConfigProblem, error) {
+	scope, path, err := configPath(scope, rel)
+	if err != nil {
+		return nil, err
+	}
+	name, parsed, err := model.ParseConfigFile(rel, body)
+	if err != nil {
+		return nil, err
+	}
+	recs, err := f.DB.ConfigFiles(ctx, scanner.ConfigConfig, "", true)
+	if err != nil {
+		return nil, err
+	}
+	files := []model.ConfigFile{{Scope: scope, Path: rel, Data: body}}
+	for _, r := range recs {
+		if r.Valid && (r.Scope != scope || r.Name != rel) {
+			files = append(files, model.ConfigFile{Scope: r.Scope, Path: r.Name, Data: r.Data})
+		}
+	}
+	cfg, _ := model.NewConfigIndex(files)
+	return f.saveWarnings(ctx, cfg, cfg.Problems(), scope, path, name, parsed)
 }
 
 // DeleteConfig removes a configuration file and returns the warnings that

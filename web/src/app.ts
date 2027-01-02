@@ -1,11 +1,12 @@
 import { html, nothing } from "lit";
-import { LightElement, Resizer, splitter } from "@corestone/ui";
+import { DropMenu, LightElement, Resizer, splitter, type MenuEntry } from "@corestone/ui";
 import { customElement, state } from "lit/decorators.js";
 import { api } from "./api";
 import { navigate } from "./router";
 import { store, type State, toastError } from "./store";
 import { announceName, announceView } from "./ws";
 import { folderCrumbs } from "./components/artifact";
+import { ADMIN_TARGET, TARGETS, iconMarkup, linksFor } from "./components/frontend-links";
 import { provideServices } from "./components/services";
 import { services } from "./services";
 import "./sidebar";
@@ -21,12 +22,26 @@ import { StoreController } from "./store-controller";
 // Application shell (design guide §7.2): header, navigation sidebar, and
 // the main workspace with the artifact overview above the detail view.
 
+/** Fetches the links to other frontends. Called when the page loads and when the session
+ *  connects again, so a changed definition file shows without a forced reload. */
+function loadFrontendLinks(): void {
+  api.frontends().then((r) => {
+    for (const l of r.links) {
+      if (!TARGETS.includes(l.target)) console.warn(`frontend ${l.frontend}: no place "${l.target}" in this app; the link "${l.label}" is not shown`);
+    }
+    store.set({ frontendLinks: r.links });
+  }).catch(() => store.set({ frontendLinks: [] }));
+}
+
 const DEFAULT_SPLIT = 38, MIN_SPLIT = 12, MAX_SPLIT = 85;
 const DEFAULT_NAV_W = 288, MIN_NAV_W = 180, MAX_NAV_W = 640; // sidebar width, px
 
 @customElement("corestone-app")
 export class App extends LightElement {
   private readonly watch = new StoreController(this, (s) => {
+    // The links to other frontends: at the start and whenever the session connects again.
+    if (s.connected && !this.wasConnected) loadFrontendLinks();
+    this.wasConnected = s.connected;
     if (s.route.guid === this.lastGuid) return;
     this.lastGuid = s.route.guid;
     this.selectedKind = null;
@@ -42,6 +57,17 @@ export class App extends LightElement {
   @state() private selectedKind: string | null = null;
   @state() private dismissedConfig = ""; // the invalid-config set the user closed; a different set shows again
   private lastGuid: string | null = null;
+  private wasConnected = false;
+  /** The profile menu: the user's own settings, then the administration
+   *  links of the frontends active in the current folder (cs-ext-admin). */
+  private readonly profileMenu = new DropMenu({
+    label: "Profile", test: "profile-menu", align: "end",
+    items: (): MenuEntry[] => [
+      { label: this.s.account ? "Your account…" : "Your name and theme…", test: "profile-account", run: this.setName },
+      ...linksFor(ADMIN_TARGET, this.s.frontendLinks, this.s.route).map((l): MenuEntry => (
+        { label: l.label, icon: l.icon && iconMarkup(l.icon), section: ADMIN_TARGET, test: "ext-link", run: () => window.location.assign(l.href) })),
+    ],
+  });
   private statusTimer = 0;
   /** The divider between the overview and the selected artifact: the overview's height, % of the main area. */
   private readonly split = new Resizer({
@@ -117,7 +143,8 @@ export class App extends LightElement {
         ${p?.maintenance && p.total ? html`<div class="progress" title=${p.phase ?? ""}><div style=${`width:${Math.round((100 * p.progress) / Math.max(1, p.total))}%`}></div></div>` : nothing}
         <span class="status" title=${status ? `head ${status.head.slice(0, 8)} · projection ${p?.processedHash.slice(0, 8) ?? ""}` : ""}><span class="dot ${health}"></span>${healthText}<span class="dot ${connected ? "ok" : "bad"}" data-test="session" title=${connected ? "session connected" : "session disconnected"}></span></span>
         <button class="btn sm" title="Rebuild projection from Git" @click=${() => api.reindex().then(() => store.toast("Reindex started", "info")).catch(toastError)}>Reindex</button>
-        <button class="btn sm" data-test="user" title=${this.s.account ? "Your account" : "Your name and theme"} @click=${this.setName}>${this.s.user || "anonymous"}</button>
+        <span class="profile"><button class="btn sm" data-test="user" title="Profile" aria-haspopup="menu" aria-expanded="false"
+          @click=${(e: Event) => this.profileMenu.toggle(e.currentTarget as HTMLElement)}>${this.s.user || "anonymous"}</button></span>
       </header>
       <corestone-sidebar></corestone-sidebar>
       ${splitter(this.nav, "nav-splitter", "nav-splitter")}

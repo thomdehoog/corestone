@@ -1,6 +1,6 @@
 # Corestone — build, test and run.
 #
-#   make build            build web/dist and bin/corestone
+#   make build            build web/dist, the plugins and bin/corestone
 #   make test             go vet, gofmt gate, unit tests (PostgreSQL-backed tests need CORESTONE_TEST_DSN)
 #   make test-ui          Playwright browser tests against a temporary server (needs CORESTONE_TEST_DSN)
 #   make test-ui-auth     Playwright sign-in tests against a temporary server with -auth local
@@ -9,7 +9,7 @@
 #   make run              serve http://127.0.0.1:8080 (needs CORESTONE_DB; AUTH=none skips signing in)
 #   make drawio           fetch the draw.io web app into web/drawio (diagrams in rich text)
 #   make docker           build the container image (tag corestone:$(VERSION))
-.PHONY: build web drawio test test-ui test-ui-all test-ui-auth lint e2e fuzz run docker clean
+.PHONY: build web plugins drawio test test-ui test-ui-all test-ui-auth lint e2e fuzz run docker clean
 
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -s -w -X main.version=$(VERSION)
@@ -23,11 +23,15 @@ CORESTONE_DB ?= postgres://postgres:postgres@127.0.0.1:5432/corestone?sslmode=di
 AUTH ?= local
 export CORESTONE_TEST_DSN
 
-build: web
+build: web plugins
 	go build -trimpath -ldflags "$(LDFLAGS)" -o bin/corestone ./cmd/corestone
 
 web:
 	cd web && npm install --no-audit --no-fund && npm run typecheck && npm run build
+
+# The frontend plugins (plugins/README.md): each builds on its own into its dist folder.
+plugins:
+	cd plugins/admin-ui && npm install --no-audit --no-fund && npm run typecheck && npm run build
 
 test:
 	go vet ./...
@@ -50,7 +54,7 @@ fuzz:
 # sign-in mode (default none, so the suites need no account).
 define with_server
 	rm -rf /tmp/corestone-$(1).git /tmp/corestone-$(1).accounts.json*; \
-	./bin/corestone -repo /tmp/corestone-$(1).git -addr 127.0.0.1:$(2) -web web/dist -drawio web/tests/drawio-stub -db "$(CORESTONE_E2E_DSN)" \
+	./bin/corestone -repo /tmp/corestone-$(1).git -addr 127.0.0.1:$(2) -web web/dist -drawio web/tests/drawio-stub -frontends plugins/frontends.json -db "$(CORESTONE_E2E_DSN)" \
 	  -auth $(or $(4),none) -accounts /tmp/corestone-$(1).accounts.json > /tmp/corestone-$(1).log 2>&1 & pid=$$!; \
 	for i in $$(seq 1 50); do curl -sf http://127.0.0.1:$(2)/api/health >/dev/null && break; sleep 0.2; done; \
 	$(3); status=$$?; \
@@ -73,10 +77,10 @@ test-ui-auth: build
 	$(call with_server,auth,18091,cd web && CORESTONE_AUTH_URL=http://127.0.0.1:18091 npx playwright test tests/auth.spec.ts,local)
 
 run: build
-	./bin/corestone -repo data/corestone.git -addr 127.0.0.1:8080 -web web/dist -db "$(CORESTONE_DB)" -auth $(AUTH)
+	./bin/corestone -repo data/corestone.git -addr 127.0.0.1:8080 -web web/dist -frontends plugins/frontends.json -db "$(CORESTONE_DB)" -auth $(AUTH)
 
 docker:
 	docker build --build-arg VERSION=$(VERSION) -t corestone:$(VERSION) .
 
 clean:
-	rm -rf bin web/dist web/node_modules web/test-results web/playwright-report web/shots
+	rm -rf bin web/dist web/node_modules web/test-results web/playwright-report web/shots plugins/*/dist plugins/*/node_modules

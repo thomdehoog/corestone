@@ -21,6 +21,7 @@ import (
 
 	"github.com/thomdehoog/corestone/internal/accounts"
 	"github.com/thomdehoog/corestone/internal/foundation"
+	"github.com/thomdehoog/corestone/internal/frontends"
 	"github.com/thomdehoog/corestone/internal/gitx"
 	"github.com/thomdehoog/corestone/internal/model"
 	"github.com/thomdehoog/corestone/internal/ojson"
@@ -47,8 +48,11 @@ type Server struct {
 	// Diagrams is where the draw.io web app is served ("" when diagrams are off);
 	// GET /api/auth tells the client.
 	Diagrams string
-	roles    *roles
-	mux      *http.ServeMux
+	// Frontends are the separate apps served next to the main app (the admin,
+	// further views); nil when no definition file was given.
+	Frontends *frontends.Registry
+	roles     *roles
+	mux       *http.ServeMux
 }
 
 // New builds the API handler.
@@ -97,6 +101,7 @@ func (s *Server) routes() {
 	m := s.mux
 	// repository services
 	m.HandleFunc("GET /api/health", s.health)
+	m.HandleFunc("GET /api/frontends", s.frontendLinks)
 	s.authRoutes()
 	m.HandleFunc("GET /api/repository", s.status)
 	m.HandleFunc("GET /api/repository/tree", s.tree)
@@ -153,9 +158,12 @@ func (s *Server) routes() {
 
 	// configuration
 	m.HandleFunc("GET /api/config", s.getConfig)
+	m.HandleFunc("GET /api/config/effective", s.configAnalysis)
 	m.HandleFunc("GET /api/icons/{name}", s.icon)
-	m.HandleFunc("PUT /api/config", s.putConfig)
-	m.HandleFunc("DELETE /api/config", s.deleteConfig)
+	m.HandleFunc("GET /api/config/schema", s.configSchema)
+	m.HandleFunc("POST /api/config/preview", s.previewConfig)
+	m.HandleFunc("PUT /api/config", s.configAdmin(s.putConfig))
+	m.HandleFunc("DELETE /api/config", s.configAdmin(s.deleteConfig))
 	m.HandleFunc("GET /api/schemas/effective", s.effectiveSchema)
 	m.HandleFunc("GET /api/workflows/{id}", s.getWorkflow)
 
@@ -1205,6 +1213,18 @@ func configOut(files []projection.ConfigRecord) []map[string]any {
 	return out
 }
 
+// configAnalysis answers what configuration is in effect in a folder
+// (?scope=) and where each entry comes from: the file providing it, the
+// files it replaces, and the entries removed on the way down.
+func (s *Server) configAnalysis(w http.ResponseWriter, r *http.Request) {
+	a, err := s.F.ConfigAnalysis(r.Context(), r.URL.Query().Get("scope"))
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, a)
+}
+
 func (s *Server) effectiveSchema(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	eff, err := s.F.EffectiveSchema(r.Context(), q.Get("type"), q.Get("path"))
@@ -1229,6 +1249,43 @@ func (s *Server) putConfig(w http.ResponseWriter, r *http.Request) {
 	}
 	setETag(w, res.ETag)
 	writeJSON(w, http.StatusOK, res)
+}
+
+// configSchema answers the JSON Schema of the configuration file of a path
+// (?path=entries/types.json): its keys with their meaning, generated from
+// the definitions the server parses the files with.
+func (s *Server) configSchema(w http.ResponseWriter, r *http.Request) {
+	rel := r.URL.Query().Get("path")
+	n, ok := model.ClassifyConfig(rel)
+	if !ok {
+		writeError(w, http.StatusBadRequest, "not a configuration file: "+rel)
+		return
+	}
+	schema, ok := model.ConfigSchema(n)
+	if !ok {
+		writeError(w, http.StatusNotFound, "no schema: "+rel+" is not a JSON file")
+		return
+	}
+	w.Header().Set("Content-Type", "application/schema+json")
+	w.Header().Set("Cache-Control", "no-cache")
+	_, _ = w.Write(ojson.MustEncode(schema, ojson.DefaultStyle))
+}
+
+// previewConfig checks a candidate configuration file without writing it:
+// refused like a save when invalid, else the warnings a save would answer.
+func (s *Server) previewConfig(w http.ResponseWriter, r *http.Request) {
+	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBody))
+	if err != nil {
+		writeError(w, http.StatusRequestEntityTooLarge, "request body too large")
+		return
+	}
+	q := r.URL.Query()
+	warnings, err := s.F.PreviewConfig(r.Context(), q.Get("scope"), q.Get("path"), data)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"warnings": warnings})
 }
 
 func (s *Server) deleteConfig(w http.ResponseWriter, r *http.Request) {

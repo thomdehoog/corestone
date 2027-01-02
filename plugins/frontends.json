@@ -1,0 +1,21 @@
+{
+  "frontends": [
+    {
+      "id": "admin",
+      "dir": "admin-ui/dist",
+      "mount": "/admin/",
+      "spa": true,
+      "role": "admin",
+      "permissions": [
+        "entries:r", "documents:r", "links:r", "comments:r",
+        "config.entries:w", "config.entries:d",
+        "config.documents:w", "config.documents:d",
+        "config.links:w", "config.links:d",
+        "config.comments:w", "config.comments:d"
+      ],
+      "links": [
+        { "target": "cs-ext-admin", "label": "Administration", "icon": "configuration", "href": "/admin/?folder={folder}", "order": 1 }
+      ]
+    }
+  ]
+}

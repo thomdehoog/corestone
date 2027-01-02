@@ -14,7 +14,7 @@
         "config.comments:w", "config.comments:d"
       ],
       "links": [
-        { "target": "cs-ext-admin", "label": "Administration", "href": "/admin/?folder={folder}", "order": 1 }
+        { "target": "cs-ext-admin", "label": "Administration", "icon": "configuration", "href": "/admin/?folder={folder}", "order": 1 }
       ]
     }
   ]

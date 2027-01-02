@@ -856,8 +856,8 @@ test("menus of the toolbar and the entry: a second click and Escape close them, 
 test("links to other frontends: administration in the profile menu, views in the sidebar, by folder", async ({ page }) => {
   // what the server would list for this user (docs/FRONTENDS.md)
   await page.route("**/api/frontends", (r) => r.fulfill({ json: { links: [
-    { frontend: "admin", target: "cs-ext-admin", label: "Administration", href: "/admin/?folder={folder}", order: 1, scopes: [], excludedScopes: [`${folder}/closed`] },
-    { frontend: "risk", target: "cs-ext-views", label: "Risk matrix", href: "/views/risk/?{context}", order: 10, scopes: [folder], excludedScopes: [] },
+    { frontend: "admin", target: "cs-ext-admin", label: "Administration", icon: "gear", href: "/admin/?folder={folder}", order: 1, scopes: [], excludedScopes: [`${folder}/closed`] },
+    { frontend: "risk", target: "cs-ext-views", label: "Risk matrix", icon: "risk", href: "/views/risk/?{context}", order: 10, scopes: [folder], excludedScopes: [] },
     { frontend: "odd", target: "no-such-place", label: "Nowhere", href: "/odd/", order: 1, scopes: [], excludedScopes: [] },
   ] } }));
   const warnings: string[] = [];
@@ -867,6 +867,8 @@ test("links to other frontends: administration in the profile menu, views in the
   // the view link sits between the folders and the types, its context filled in
   const view = page.locator("#cs-ext-views [data-test=ext-link]");
   await expect(view).toHaveText("Risk matrix");
+  // its icon is a repository icon, looked up from the current folder
+  await expect(view.locator("img.ext-icon")).toHaveAttribute("src", `/api/icons/risk?path=${encodeURIComponent(folder + "/sub")}`);
   await expect(view).toHaveAttribute("href", `/views/risk/?folder=${encodeURIComponent(folder + "/sub")}`);
   expect(await page.evaluate(() => {
     const sections = [...document.querySelectorAll("corestone-sidebar .nav-section")];
@@ -878,6 +880,7 @@ test("links to other frontends: administration in the profile menu, views in the
   const menu = page.locator("[data-test=profile-menu]");
   await expect(menu.locator("button")).toHaveText([/Your name and theme/, "Administration"]);
   await expect(menu.locator("#cs-ext-admin [data-test=ext-link]")).toHaveText("Administration");
+  await expect(menu.locator("[data-test=ext-link] img.ext-icon")).toHaveAttribute("src", /^\/api\/icons\/gear\?path=/);
   await page.keyboard.press("ArrowDown");
   await expect(menu.locator("[data-test=ext-link]")).toBeFocused();
   // it leads into the frontend, on the current folder

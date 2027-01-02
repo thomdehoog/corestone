@@ -152,7 +152,8 @@ corestone-sidebar { display: flex; flex-direction: column; min-height: 0; min-wi
 .nav-section { margin-top: 10px; }
 /* links to separate frontends: further views in the sidebar, administration in the profile menu */
 .ext-links { display: flex; flex-direction: column; gap: 2px; padding: 0 4px; }
-.ext-link { display: block; padding: 5px 8px; border-radius: 6px; color: var(--text); text-decoration: none; }
+.ext-icon { width: 16px; height: 16px; flex: none; }
+.ext-link { display: flex; align-items: center; gap: 8px; padding: 5px 8px; border-radius: 6px; color: var(--text); text-decoration: none; }
 .ext-link:hover { background: var(--panel-2); }
 .header .profile { position: relative; display: inline-flex; }
 .header .profile > .btn::after { content: " ▾"; color: var(--muted); }

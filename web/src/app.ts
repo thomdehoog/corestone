@@ -6,7 +6,7 @@ import { navigate } from "./router";
 import { store, type State, toastError } from "./store";
 import { announceName, announceView } from "./ws";
 import { folderCrumbs } from "./components/artifact";
-import { ADMIN_TARGET, linksFor, loadFrontendLinks } from "./frontends";
+import { ADMIN_TARGET, iconMarkup, linksFor, loadFrontendLinks } from "./frontends";
 import { provideServices } from "./components/services";
 import { services } from "./services";
 import "./sidebar";
@@ -54,7 +54,7 @@ export class App extends LightElement {
     items: (): MenuEntry[] => [
       { label: this.s.account ? "Your account…" : "Your name and theme…", test: "profile-account", run: this.setName },
       ...linksFor(ADMIN_TARGET, this.s.frontendLinks, this.s.route).map((l): MenuEntry => (
-        { label: l.label, section: ADMIN_TARGET, test: "ext-link", run: () => window.location.assign(l.href) })),
+        { label: l.label, icon: l.icon && iconMarkup(l.icon), section: ADMIN_TARGET, test: "ext-link", run: () => window.location.assign(l.href) })),
     ],
   });
   private statusTimer = 0;

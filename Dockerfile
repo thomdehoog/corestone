@@ -1,4 +1,4 @@
-# Corestone server image: web client built with Node, server built with Go,
+# Corestone server image: web client and plugins built with Node, server built with Go,
 # shipped on a minimal Debian base with git (the server drives git plumbing).
 #
 #   docker build -t corestone .
@@ -10,6 +10,14 @@ COPY web/package.json web/package-lock.json ./
 ENV PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1
 RUN npm ci --no-audit --no-fund
 COPY web/ ./
+RUN npm run typecheck && npm run build
+
+# the frontend plugins (plugins/README.md): each builds on its own
+FROM node:22-bookworm-slim AS plugins
+WORKDIR /src/plugins/admin-ui
+COPY plugins/admin-ui/package.json plugins/admin-ui/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY plugins/admin-ui/ ./
 RUN npm run typecheck && npm run build
 
 # draw.io for diagrams in rich text (a pinned release)
@@ -37,11 +45,16 @@ RUN apt-get update \
 COPY --from=server /out/corestone /usr/local/bin/corestone
 COPY --from=web /src/web/dist /srv/web
 COPY --from=drawio /out/drawio /srv/drawio
+# The plugins' built files next to their definition file. To serve your own
+# frontends, mount a definition file and point CORESTONE_FRONTENDS at it.
+COPY plugins/frontends.json /srv/plugins/frontends.json
+COPY --from=plugins /src/plugins/admin-ui/dist /srv/plugins/admin-ui/dist
 # CORESTONE_DRAWIO= (empty) turns diagrams off
 ENV CORESTONE_REPO=/data/corestone.git \
     CORESTONE_ADDR=0.0.0.0:8080 \
     CORESTONE_WEB=/srv/web \
-    CORESTONE_DRAWIO=/srv/drawio
+    CORESTONE_DRAWIO=/srv/drawio \
+    CORESTONE_FRONTENDS=/srv/plugins/frontends.json
 VOLUME ["/data"]
 EXPOSE 8080
 USER corestone

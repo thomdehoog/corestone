@@ -135,7 +135,7 @@ export class Sidebar extends LightElement {
             filter: { from: FILTER_FROM, text: this.filter, changed: (text) => (this.filter = text) },
           })}</div>
         ${views.length ? html`<div class="nav-section ext-links" id=${VIEWS_TARGET} data-test="ext-views">
-          ${views.map((l) => html`<a class="ext-link" data-test="ext-link" href=${l.href}>${l.label}</a>`)}</div>` : nothing}
+          ${views.map((l) => html`<a class="ext-link" data-test="ext-link" href=${l.href}>${l.icon ? html`<img class="ext-icon" src=${l.icon} alt="">` : nothing}${l.label}</a>`)}</div>` : nothing}
         <div class="nav-section"><div class="nav-title"><span>By type${r.folder ? html` <span class="muted">in ${r.folder}</span>` : nothing}</span></div>
           ${!this.types.length ? html`<div class="muted small" style="padding:4px 8px">No schemas visible here yet.</div>` : nothing}
           <ul class="tree">${(["entry", "document"] as const).filter((k) => groups[k]?.length).map((k) => html`<li>

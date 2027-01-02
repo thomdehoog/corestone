@@ -8,6 +8,8 @@ scripts
 !scripts/fetch-drawio.sh
 web/node_modules
 web/dist
+plugins/*/node_modules
+plugins/*/dist
 web/test-results
 web/playwright-report
 web/shots

@@ -6,7 +6,7 @@ They are declared in a definition file that only the server operator controls.
 
 > Status: the definition file, serving by role, the link list and the links in the main app are
 > implemented. A frontend uses the signed-in user's session; its `permissions` and `apiScopes`
-> are checked for validity only and do not limit its API calls yet. Link icons are not drawn yet.
+> are checked for validity only and do not limit its API calls yet.
 
 The repository ships one, the plain admin, with a walkthrough for writing your own:
 [plugins/README.md](../plugins/README.md).
@@ -50,7 +50,7 @@ Given at start: `-frontends /etc/corestone/frontends.json` (or `CORESTONE_FRONTE
 | `apiScopes` | Repository folders the frontend may reach through the API. Absent: unlimited. |
 | `links` | Navigation points in the main app; a frontend may have several. |
 | `links[].target` | Id of the element in the main app the link is drawn into. |
-| `links[].label`, `icon` | What the main app draws. Never HTML from the frontend. |
+| `links[].label`, `icon` | What the main app draws. Never HTML from the frontend. `icon` is the name of a repository icon (`icons/<name>.svg` in the configuration), looked up from the current folder like a type's icon; a name no folder defines shows no icon. |
 | `links[].href` | Where the link leads: into the frontend's mount, with placeholders. |
 | `links[].order` | Position among the links of a target; ties by `id`. |
 

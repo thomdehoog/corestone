@@ -128,7 +128,7 @@ func Parse(data []byte, dir string) (*Definition, error) {
 			if !strings.HasPrefix(l.Href, f.Mount) {
 				return fail("link %q: href %q must lead into the frontend's mount %s", l.Label, l.Href, f.Mount)
 			}
-			if strings.ContainsAny(l.Icon, "/.\\ ") {
+			if l.Icon != "" && !model.ValidIconName(l.Icon) {
 				return fail("link %q: icon %q is not an icon name", l.Label, l.Icon)
 			}
 		}

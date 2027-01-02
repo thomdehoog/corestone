@@ -20,10 +20,11 @@ a candidate file and writes nothing: an invalid file is refused with the reason 
 a valid one answers the warnings a save would answer (references that do not resolve, such as an
 icon or enumeration nobody defines), resolved against the configuration as it would then be.
 
-**One format on disk.** A JSON file saved through the API is stored indented, one value per line,
-whatever layout was sent; key order is kept. A change therefore shows in the Git history as the
+**One format on disk.** A file saved through the API is stored in one format, whatever layout was
+sent: JSON indented, one value per line, with the key order kept; icons (SVG) with one element per
+line, indented, attributes in their order. A change therefore shows in the Git history as the
 lines that changed. A file that came in by a push in another layout is read as it is and gets the
-format with its next save. Icons (SVG) are stored as sent.
+format with its next save; `scripts/reformat-config.sh` rewrites all files of a repository at once.
 
 ## 1. Layout
 

@@ -789,3 +789,31 @@ func TestDocumentEntryTypes(t *testing.T) {
 		}
 	}
 }
+
+func TestFormatIcon(t *testing.T) {
+	for _, c := range []struct{ name, in, want string }{
+		{"one line", `<svg xmlns="http://www.w3.org/2000/svg" width="16" viewBox="0 0 16 16"><g fill="red"><circle cx="8" cy="8" r="6"/><path d="M1 2L3 4"></path></g></svg>`,
+			"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" viewBox=\"0 0 16 16\">\n  <g fill=\"red\">\n    <circle cx=\"8\" cy=\"8\" r=\"6\"/>\n    <path d=\"M1 2L3 4\"/>\n  </g>\n</svg>\n"},
+		{"another layout", "<?xml version=\"1.0\"?>\n<!-- a dot -->\n<svg\n\txmlns='http://www.w3.org/2000/svg'\n\txmlns:xlink=\"http://www.w3.org/1999/xlink\">\n\n   <use xlink:href=\"#a\" />\n</svg>",
+			"<?xml version=\"1.0\"?>\n<!-- a dot -->\n<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\">\n  <use xlink:href=\"#a\"/>\n</svg>\n"},
+		// text is kept exactly, with the elements inside it
+		{"text", `<svg xmlns="http://www.w3.org/2000/svg"><title>A &amp; B</title><text x="1">a <tspan>b</tspan>  c</text></svg>`,
+			"<svg xmlns=\"http://www.w3.org/2000/svg\">\n  <title>A &amp; B</title>\n  <text x=\"1\">a <tspan>b</tspan>  c</text>\n</svg>\n"},
+		{"escapes", `<svg xmlns="http://www.w3.org/2000/svg"><g id="a&amp;b&lt;&quot;c&#10;d"/></svg>`,
+			"<svg xmlns=\"http://www.w3.org/2000/svg\">\n  <g id=\"a&amp;b&lt;&quot;c&#10;d\"/>\n</svg>\n"},
+	} {
+		if err := ParseIcon([]byte(c.in)); err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		got, err := FormatIcon([]byte(c.in))
+		if err != nil || string(got) != c.want {
+			t.Errorf("%s: %v\n got %q\nwant %q", c.name, err, got, c.want)
+			continue
+		}
+		// formatted stays as it is, and is still a valid icon
+		again, err := FormatIcon(got)
+		if err != nil || string(again) != c.want || ParseIcon(got) != nil {
+			t.Errorf("%s: not stable: %q %v", c.name, again, err)
+		}
+	}
+}

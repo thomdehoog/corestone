@@ -72,12 +72,19 @@ func (f *Foundation) PutConfig(ctx context.Context, scope, rel string, body []by
 	if err != nil {
 		return nil, err
 	}
-	// Icons are stored as sent. JSON files are always written in the
-	// repository's one format (indented, one value per line), whatever the
-	// sender's layout was: a change then shows in the history as the lines
+	// Files are always written in the repository's one format, whatever the
+	// sender's layout was: JSON indented with one value per line, icons with
+	// one element per line. A change then shows in the history as the lines
 	// that changed.
 	var obj *ojson.Object
-	if name.Role != model.RoleIcon {
+	if name.Role == model.RoleIcon {
+		if body, err = model.FormatIcon(body); err != nil {
+			return nil, err
+		}
+		if len(body) > model.MaxIconSize {
+			return nil, model.Invalid("icon must be an SVG file of at most %d KiB", model.MaxIconSize>>10)
+		}
+	} else {
 		if obj, err = ojson.ParseBody(body); err != nil {
 			return nil, model.Invalid("%v", err)
 		}

@@ -493,7 +493,9 @@ func TestIcons(t *testing.T) {
 	a.ok("PUT", "/api/config?path=icons/bad.svg", `<svg><script>alert(1)</script></svg>`, 400)
 	a.ok("PUT", "/api/config?path=icons/bad%20name.svg", root, 400)
 
-	// stored byte for byte, served as an inert image
+	// stored in the repository's format (an element per line), served as an inert image
+	root = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 16 16\">\n  <circle cx=\"8\" cy=\"8\" r=\"6\"/>\n</svg>\n"
+	lab = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 16 16\">\n  <rect width=\"16\" height=\"16\"/>\n</svg>\n"
 	r := a.ok("GET", "/api/icons/testcase?path=specs/boot", "", 200)
 	if string(r.raw) != root || r.hdr.Get("Content-Type") != "image/svg+xml" || !strings.Contains(r.hdr.Get("Content-Security-Policy"), "sandbox") {
 		t.Fatalf("root icon: %q %v", r.raw, r.hdr)

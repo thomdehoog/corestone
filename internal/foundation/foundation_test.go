@@ -869,6 +869,12 @@ func TestConfigFilesAreFormatted(t *testing.T) {
 			t.Fatalf("stored %q (etag %s, answered %s), %v", data, sha, res.ETag, err)
 		}
 	}
+	// Icons too: an element per line.
+	res := putConfig(t, f, "lab", "icons/dot.svg", `<svg xmlns="http://www.w3.org/2000/svg"><g><circle r="6"/></g></svg>`)
+	if data, sha, err := f.ConfigFile(ctx, "lab", "icons/dot.svg"); err != nil || sha != res.ETag ||
+		string(data) != "<svg xmlns=\"http://www.w3.org/2000/svg\">\n  <g>\n    <circle r=\"6\"/>\n  </g>\n</svg>\n" {
+		t.Fatalf("stored %q, %v", data, err)
+	}
 	// A file that came in by a push in another layout is formatted by the next save.
 	putConfig(t, f, "lab", "entries/types.json", `{"types":[{"id":"note","displayName":"Note"},{"id":"memo"}]}`)
 	if data, _, _ := f.ConfigFile(ctx, "lab", "entries/types.json"); !strings.Contains(string(data), "    {\n      \"id\": \"memo\"\n    }\n") {
